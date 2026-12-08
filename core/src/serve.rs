@@ -71,8 +71,10 @@ pub enum ServeError {
     WebViewer(String),
     /// Creating the gRPC recording stream failed.
     Grpc(RecordingStreamError),
-    /// The `.rrd` recording file could not be created (e.g. its directory does not exist).
+    /// The `.rrd` recording file could not be created (already exists, or its directory does not exist).
     Record { path: PathBuf, reason: String },
+    /// Flushing the logged data to the sinks failed.
+    Flush(String),
 }
 
 impl fmt::Display for ServeError {
@@ -90,6 +92,7 @@ impl fmt::Display for ServeError {
             ServeError::Record { path, reason } => {
                 write!(f, "cannot record to {}: {reason}", path.display())
             }
+            ServeError::Flush(reason) => write!(f, "cannot flush recording stream: {reason}"),
         }
     }
 }
@@ -102,7 +105,8 @@ impl std::error::Error for ServeError {
             ServeError::AppId(_)
             | ServeError::MemoryLimit { .. }
             | ServeError::WebViewer(_)
-            | ServeError::Record { .. } => None,
+            | ServeError::Record { .. }
+            | ServeError::Flush(_) => None,
         }
     }
 }
@@ -118,6 +122,14 @@ impl Server {
     /// Stream to log into; data goes to the gRPC server.
     pub fn recording(&self) -> &RecordingStream {
         &self.recording
+    }
+
+    /// Blocks until everything logged so far has reached every sink (the `.rrd` file included),
+    /// so a reader sees it without dropping the server.
+    pub fn flush(&self) -> Result<(), ServeError> {
+        self.recording
+            .flush_blocking()
+            .map_err(|e| ServeError::Flush(e.to_string()))
     }
 }
 
@@ -150,6 +162,10 @@ fn start_inner(
     record_path: Option<&Path>,
 ) -> Result<Server, ServeError> {
     let app_id = ApplicationId::try_new(app_id).map_err(|e| ServeError::AppId(e.to_string()))?;
+    // Never overwrite a recording: fail before starting anything (re-checked atomically on create).
+    if let Some(path) = record_path.filter(|p| p.exists()) {
+        return Err(record_error(path, "file already exists"));
+    }
     let memory_limit =
         MemoryLimit::parse(&cfg.memory_limit).map_err(|e| ServeError::MemoryLimit {
             value: cfg.memory_limit.clone(),
@@ -186,13 +202,17 @@ fn start_inner(
     let recording = match record_path {
         None => builder.serve_grpc_opts(cfg.bind_ip.clone(), cfg.grpc_port, server_options),
         Some(path) => {
-            // File first: a bad path fails before the gRPC server starts.
-            let file = FileSink::new(path).map_err(|e| ServeError::Record {
-                path: path.to_path_buf(),
-                reason: e.to_string(),
-            })?;
             let grpc = GrpcServerSink::new(&cfg.bind_ip, cfg.grpc_port, server_options)
                 .map_err(|e| ServeError::Grpc(e.into()))?;
+            // File last, once both servers started, so a failed start leaves no file behind.
+            // `create_new`: never overwrite, even if the file appeared since the check above.
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|e| record_error(path, &e.to_string()))?;
+            let file = FileSink::new_stream(file, path.display().to_string())
+                .map_err(|e| record_error(path, &e.to_string()))?;
             builder.set_sinks((grpc, file))
         }
     }
@@ -202,4 +222,11 @@ fn start_inner(
         recording,
         _web_viewer: Box::new(web_viewer),
     })
+}
+
+fn record_error(path: &Path, reason: &str) -> ServeError {
+    ServeError::Record {
+        path: path.to_path_buf(),
+        reason: reason.to_string(),
+    }
 }

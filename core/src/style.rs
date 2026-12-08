@@ -2,7 +2,7 @@
 
 use crate::scene::Rgba;
 
-/// Fixed palette; instance colour = `PALETTE[id % len]`.
+/// Fixed palette (opaque); instance colour = `PALETTE[id % len]`.
 pub const PALETTE: [Rgba; 10] = [
     [230, 25, 75, 255],
     [60, 180, 75, 255],
@@ -16,9 +16,10 @@ pub const PALETTE: [Rgba; 10] = [
     [0, 128, 128, 255],
 ];
 
-/// Deterministic colour for an instance id.
+/// Deterministic colour for an instance id: same id, same colour across frames.
 pub fn instance_color(id: u32) -> Rgba {
-    PALETTE[id as usize % PALETTE.len()]
+    // Reduce in u32 first so the index never depends on usize width.
+    PALETTE[(id % PALETTE.len() as u32) as usize]
 }
 
 /// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; NaN confidence → `"?"`.

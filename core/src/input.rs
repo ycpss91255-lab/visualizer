@@ -11,6 +11,7 @@ pub enum PixelFormat {
 }
 
 impl PixelFormat {
+    /// Bytes per pixel.
     fn channels(self) -> usize {
         match self {
             PixelFormat::Rgb8 | PixelFormat::Bgr8 => 3,
@@ -19,32 +20,36 @@ impl PixelFormat {
     }
 }
 
+/// Why an input buffer was rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputError {
+    /// `data.len()` differs from `width * height * channels`.
     DataLength { expected: usize, actual: usize },
+    /// `width * height * channels` does not fit in `usize`.
     Overflow,
 }
 
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InputError::DataLength { expected, actual } => {
-                write!(f, "image data length mismatch: expected {expected} bytes, got {actual}")
-            }
-            InputError::Overflow => write!(f, "image dimensions overflow usize"),
+            InputError::DataLength { expected, actual } => write!(
+                f,
+                "pixel data length mismatch: width * height * channels = {expected} bytes, got {actual}"
+            ),
+            InputError::Overflow => write!(f, "pixel buffer size width * height * channels overflows usize"),
         }
     }
 }
 
 impl std::error::Error for InputError {}
 
-/// Checks `data_len == width * height * channels` with checked arithmetic.
-fn check_len(width: u32, height: u32, channels: usize, actual: usize) -> Result<(), InputError> {
+/// Checks `actual == width * height * channels`, using checked arithmetic.
+fn check_data_len(width: u32, height: u32, channels: usize, actual: usize) -> Result<(), InputError> {
     let expected = usize::try_from(width)
         .ok()
         .zip(usize::try_from(height).ok())
         .and_then(|(w, h)| w.checked_mul(h))
-        .and_then(|px| px.checked_mul(channels))
+        .and_then(|pixels| pixels.checked_mul(channels))
         .ok_or(InputError::Overflow)?;
     if expected == actual {
         Ok(())
@@ -53,6 +58,7 @@ fn check_len(width: u32, height: u32, channels: usize, actual: usize) -> Result<
     }
 }
 
+/// Validated, tightly packed (no row padding) colour or mono frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorImage {
     width: u32,
@@ -62,8 +68,9 @@ pub struct ColorImage {
 }
 
 impl ColorImage {
+    /// Fails unless `data.len() == width * height * channels(format)`.
     pub fn new(width: u32, height: u32, format: PixelFormat, data: Vec<u8>) -> Result<Self, InputError> {
-        check_len(width, height, format.channels(), data.len())?;
+        check_data_len(width, height, format.channels(), data.len())?;
         Ok(Self { width, height, format, data })
     }
 
@@ -84,7 +91,7 @@ impl ColorImage {
     }
 }
 
-/// mono8 mask: 0 = background, nonzero = foreground.
+/// Validated mono8 mask: 0 = background, nonzero = foreground.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mask {
     width: u32,
@@ -93,8 +100,9 @@ pub struct Mask {
 }
 
 impl Mask {
+    /// Fails unless `data.len() == width * height`.
     pub fn from_mono8(width: u32, height: u32, data: Vec<u8>) -> Result<Self, InputError> {
-        check_len(width, height, 1, data.len())?;
+        check_data_len(width, height, 1, data.len())?;
         Ok(Self { width, height, data })
     }
 
@@ -111,7 +119,7 @@ impl Mask {
     }
 }
 
-/// Pixels, origin top-left, x = column, y = row.
+/// Axis-aligned box in pixels, origin top-left, x = column, y = row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BBox {
     pub x: u32,
@@ -120,15 +128,20 @@ pub struct BBox {
     pub h: u32,
 }
 
+/// One detected object of a `Segmentation`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
+    /// Identifies the instance; also selects its entity path and colour.
     pub id: u32,
+    /// Class name; may be empty.
     pub label: String,
     pub confidence: f32,
     pub bbox: BBox,
+    /// `None` when the producer sent no mono8 mask (e.g. RLE only).
     pub mask: Option<Mask>,
 }
 
+/// A camera frame (mirrors vision_interfaces `Frame`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub request_id: String,
@@ -137,6 +150,7 @@ pub struct Frame {
     pub image: ColorImage,
 }
 
+/// Segmentation output for one request (mirrors vision_interfaces `SegmentationResult`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segmentation {
     pub request_id: String,

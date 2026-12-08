@@ -2,7 +2,10 @@
 //!
 //! Configuration comes only from the environment (no defaults in code; `just serve` sets them):
 //! `VIZ_BIND_IP`, `VIZ_PUBLIC_HOST`, `VIZ_WEB_PORT`, `VIZ_GRPC_PORT`, `VIZ_MEMORY_LIMIT`,
-//! `VIZ_TIMELINE` (sequence timeline on which each request's outputs share one time point).
+//! `VIZ_TIMELINE` (sequence timeline on which each request's outputs share one time point),
+//! `VIZ_SHOW_<KIND>` = `0` | `1` for every `ShowConfig` field (`VIZ_SHOW_IMAGE`, `VIZ_SHOW_MASKS`,
+//! `VIZ_SHOW_BOXES`, `VIZ_SHOW_MASK_COMPARISONS`, `VIZ_SHOW_POINT_CLOUDS`, `VIZ_SHOW_CENTERS`,
+//! `VIZ_SHOW_PLANES`, `VIZ_SHOW_POSES`, `VIZ_SHOW_POSE_COMPARISONS`).
 //! Optional: `VIZ_RECORD_PATH` — when set and non-empty, everything is also recorded to this `.rrd`
 //! file (its directory must exist). Stop with Ctrl+C.
 
@@ -16,6 +19,7 @@ use visualizer_core::scene::{
     segmentation_items, LogItem,
 };
 use visualizer_core::serve::{start_with_recording, viewer_url, RecordConfig, ServeConfig};
+use visualizer_core::show::{filter_items, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::timeline::RequestTimeline;
 use visualizer_core::{
@@ -46,6 +50,29 @@ fn env_port(name: &str) -> Result<u16, String> {
         .map_err(|_| format!("{name}={value:?} is not a valid port"))
 }
 
+/// `0` → false, `1` → true; anything else (or unset) is an error.
+fn env_flag(name: &str) -> Result<bool, String> {
+    match env_var(name)?.as_str() {
+        "0" => Ok(false),
+        "1" => Ok(true),
+        other => Err(format!("{name}={other:?} must be 0 or 1")),
+    }
+}
+
+fn show_from_env() -> Result<ShowConfig, String> {
+    Ok(ShowConfig {
+        image: env_flag("VIZ_SHOW_IMAGE")?,
+        masks: env_flag("VIZ_SHOW_MASKS")?,
+        boxes: env_flag("VIZ_SHOW_BOXES")?,
+        mask_comparisons: env_flag("VIZ_SHOW_MASK_COMPARISONS")?,
+        point_clouds: env_flag("VIZ_SHOW_POINT_CLOUDS")?,
+        centers: env_flag("VIZ_SHOW_CENTERS")?,
+        planes: env_flag("VIZ_SHOW_PLANES")?,
+        poses: env_flag("VIZ_SHOW_POSES")?,
+        pose_comparisons: env_flag("VIZ_SHOW_POSE_COMPARISONS")?,
+    })
+}
+
 fn config_from_env() -> Result<ServeConfig, String> {
     Ok(ServeConfig {
         bind_ip: env_var("VIZ_BIND_IP")?,
@@ -66,6 +93,13 @@ fn main() -> ExitCode {
     };
     let timeline_name = match env_var("VIZ_TIMELINE") {
         Ok(name) => name,
+        Err(err) => {
+            eprintln!("demo: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let show = match show_from_env() {
+        Ok(show) => show,
         Err(err) => {
             eprintln!("demo: {err}");
             return ExitCode::FAILURE;
@@ -94,15 +128,15 @@ fn main() -> ExitCode {
     for tick in 0i64.. {
         let request_id = format!("demo-{tick}");
         let index = timeline.index(&request_id);
-        let items = synthetic_items(tick, &request_id);
+        let items = filter_items(synthetic_items(tick, &request_id), &show);
         if let Err(err) = log_items_at(server.recording(), &timeline_name, index, &items) {
             eprintln!("demo: {err}");
             return ExitCode::FAILURE;
         }
         // Ctrl+C ends the process without running destructors, so flush every tick to keep the
         // recording complete up to the last request.
-        if let Err(err) = server.recording().flush_blocking() {
-            eprintln!("demo: flush failed: {err}");
+        if let Err(err) = server.flush() {
+            eprintln!("demo: {err}");
         }
         std::thread::sleep(Duration::from_secs(1));
     }

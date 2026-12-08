@@ -5,6 +5,7 @@ pub mod rerun_log;
 pub mod scene;
 pub mod serve;
 pub mod style;
+pub mod timeline;
 mod vec3;
 
 pub use input::{

@@ -197,6 +197,8 @@ pub struct CentroidDelta {
 /// `None` = metric not selected / not provided.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskComparison {
+    /// Request this output belongs to (same id across one request's outputs).
+    pub request_id: String,
     pub a_id: u32,
     pub b_id: u32,
     pub centroid: Option<CentroidDelta>,
@@ -214,6 +216,8 @@ pub struct Plane {
 /// Object point cloud, centre and optional fitted plane (camera optical frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometry {
+    /// Request this output belongs to (same id across one request's outputs).
+    pub request_id: String,
     pub id: u32,
     pub points: Vec<[f32; 3]>,
     pub center: [f64; 3],
@@ -223,6 +227,8 @@ pub struct ObjectGeometry {
 /// Object pose: position (metres) and orientation quaternion `[x, y, z, w]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPose {
+    /// Request this output belongs to (same id across one request's outputs).
+    pub request_id: String,
     pub id: u32,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
@@ -231,6 +237,8 @@ pub struct ObjectPose {
 /// Target vs actual pose of one object; deltas are `actual − target` (metres, xyz only).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparison {
+    /// Request this output belongs to (same id across one request's outputs).
+    pub request_id: String,
     pub id: u32,
     pub target: ObjectPose,
     pub actual: ObjectPose,

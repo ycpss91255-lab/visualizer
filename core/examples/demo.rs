@@ -1,19 +1,21 @@
 //! Demo: serve the Rerun web viewer and log synthetic vision outputs once per second (not unit-tested).
 //!
 //! Configuration comes only from the environment (no defaults in code; `just serve` sets them):
-//! `VIZ_BIND_IP`, `VIZ_PUBLIC_HOST`, `VIZ_WEB_PORT`, `VIZ_GRPC_PORT`, `VIZ_MEMORY_LIMIT`.
+//! `VIZ_BIND_IP`, `VIZ_PUBLIC_HOST`, `VIZ_WEB_PORT`, `VIZ_GRPC_PORT`, `VIZ_MEMORY_LIMIT`,
+//! `VIZ_TIMELINE` (sequence timeline on which each request's outputs share one time point).
 //! Stop with Ctrl+C.
 
 use std::process::ExitCode;
 use std::time::Duration;
 
-use visualizer_core::rerun_log::log_items;
+use visualizer_core::rerun_log::log_items_at;
 use visualizer_core::scene::{
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
     segmentation_items, LogItem,
 };
 use visualizer_core::serve::{start, viewer_url, ServeConfig};
 use visualizer_core::style::Style3D;
+use visualizer_core::timeline::RequestTimeline;
 use visualizer_core::{
     BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
     ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
@@ -28,6 +30,8 @@ const STYLE: Style3D = Style3D {
     plane_half_size: 0.15,
     axis_length: 0.1,
 };
+// Demo-only: how many request ids the timeline remembers.
+const TIMELINE_CAPACITY: usize = 64;
 
 fn env_var(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))
@@ -58,6 +62,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let timeline_name = match env_var("VIZ_TIMELINE") {
+        Ok(name) => name,
+        Err(err) => {
+            eprintln!("demo: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut timeline = RequestTimeline::new(TIMELINE_CAPACITY).expect("demo capacity is > 0");
     let server = match start("visualizer_demo", &cfg) {
         Ok(server) => server,
         Err(err) => {
@@ -69,8 +81,10 @@ fn main() -> ExitCode {
     println!("logging synthetic data every second; Ctrl+C to stop");
 
     for tick in 0i64.. {
-        server.recording().set_time_sequence("tick", tick);
-        if let Err(err) = log_items(server.recording(), &synthetic_items(tick)) {
+        let request_id = format!("demo-{tick}");
+        let index = timeline.index(&request_id);
+        let items = synthetic_items(tick, &request_id);
+        if let Err(err) = log_items_at(server.recording(), &timeline_name, index, &items) {
             eprintln!("demo: {err}");
             return ExitCode::FAILURE;
         }
@@ -80,10 +94,10 @@ fn main() -> ExitCode {
 }
 
 /// One request's worth of synthetic outputs; things move a little with `tick`.
-fn synthetic_items(tick: i64) -> Vec<LogItem> {
+fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     let shift = (tick % 40) as u32; // 0..39 px
     let phase = tick as f64 * 0.2;
-    let request_id = format!("demo-{tick}");
+    let request_id = request_id.to_string();
 
     let frame = Frame {
         request_id: request_id.clone(),
@@ -127,6 +141,7 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
     let (ca, cb) = (centre(&a), centre(&b));
     let (dx, dy) = (cb.x - ca.x, cb.y - ca.y);
     let comparison = MaskComparison {
+        request_id: request_id.clone(),
         a_id: 1,
         b_id: 2,
         centroid: Some(CentroidDelta {
@@ -149,6 +164,7 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
         d: -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]),
     };
     let geometry = ObjectGeometry {
+        request_id: request_id.clone(),
         id: 1,
         points: plane_points(center, tilt),
         center,
@@ -157,11 +173,13 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
 
     let yaw = 0.5 * phase.sin();
     let actual = ObjectPose {
+        request_id: request_id.clone(),
         id: 1,
         position: center,
         orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()],
     };
     let target = ObjectPose {
+        request_id: request_id.clone(),
         id: 1,
         position: [0.0, 0.02, 1.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
@@ -172,6 +190,7 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
         actual.position[2] - target.position[2],
     ];
     let pose_comparison = PoseComparison {
+        request_id: request_id.clone(),
         id: 1,
         target,
         actual: actual.clone(),

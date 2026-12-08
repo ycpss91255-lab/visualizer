@@ -9,38 +9,71 @@ use rerun::archetypes::{
 };
 use rerun::components::ImageFormat;
 use rerun::encodings::{ChannelDatatype, ClassDescription, ColorModel as RerunColorModel};
-use rerun::{RecordingStream, RecordingStreamError};
+use rerun::{RecordingStream, RecordingStreamError, TimelineName};
 
 use crate::scene::{ColorModel, LogItem, Primitive};
 
-/// Logging an item to Rerun failed.
+/// Logging to Rerun failed.
 #[derive(Debug)]
-pub struct LogError {
-    path: String,
-    source: RecordingStreamError,
+pub enum LogError {
+    /// Logging the item at `path` failed.
+    Item {
+        path: String,
+        source: RecordingStreamError,
+    },
+    /// The timeline name is not valid (e.g. empty).
+    Timeline { name: String, reason: String },
 }
 
 impl fmt::Display for LogError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "failed to log entity {}: {}", self.path, self.source)
+        match self {
+            LogError::Item { path, source } => write!(f, "failed to log entity {path}: {source}"),
+            LogError::Timeline { name, reason } => {
+                write!(f, "invalid timeline name {name:?}: {reason}")
+            }
+        }
     }
 }
 
 impl std::error::Error for LogError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
+        match self {
+            LogError::Item { source, .. } => Some(source),
+            LogError::Timeline { .. } => None,
+        }
     }
 }
 
 /// Logs each item as one row at its entity path, in order; stops at the first failure.
 pub fn log_items(rec: &RecordingStream, items: &[LogItem]) -> Result<(), LogError> {
     for item in items {
-        log_item(rec, item).map_err(|source| LogError {
+        log_item(rec, item).map_err(|source| LogError::Item {
             path: item.path.clone(),
             source,
         })?;
     }
     Ok(())
+}
+
+/// Like `log_items`, all at one point of the sequence `timeline`: `Some(i)` → value `i`;
+/// `None` → the timeline is disabled for these items (logged with log time only).
+pub fn log_items_at(
+    rec: &RecordingStream,
+    timeline: &str,
+    index: Option<u64>,
+    items: &[LogItem],
+) -> Result<(), LogError> {
+    let name = TimelineName::try_new(timeline).map_err(|e| LogError::Timeline {
+        name: timeline.to_string(),
+        reason: e.to_string(),
+    })?;
+    match index {
+        // Rerun sequence values are i64; indices beyond i64::MAX cannot occur in practice, saturate.
+        Some(i) => rec.set_time_sequence(name, i64::try_from(i).unwrap_or(i64::MAX)),
+        None => rec.disable_timeline(name),
+    }
+    log_items(rec, items)
 }
 
 /// Appends the shared `labels` / `colors` fields to an archetype builder, identically for every variant

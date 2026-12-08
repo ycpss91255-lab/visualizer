@@ -11,13 +11,13 @@ use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
 use visualizer_core::rerun_log::{log_items, LogError};
 use visualizer_core::scene::{
-    Primitive,
-    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items, segmentation_items, LogItem,
+    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
+    segmentation_items, LogItem, Primitive,
 };
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat, Plane,
-    Point2, PoseComparison, Segmentation,
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -35,7 +35,9 @@ fn data_chunks(storage: &rerun::sink::MemorySinkStorage) -> Vec<Chunk> {
         .take()
         .iter()
         .filter_map(|msg| match msg {
-            LogMsg::ArrowMsg(_, arrow_msg) => Some(Chunk::from_arrow_msg(arrow_msg).expect("decodable chunk")),
+            LogMsg::ArrowMsg(_, arrow_msg) => {
+                Some(Chunk::from_arrow_msg(arrow_msg).expect("decodable chunk"))
+            }
             _ => None,
         })
         .filter(|chunk| !chunk.entity_path().is_reserved())
@@ -56,8 +58,30 @@ fn segmentation() -> Segmentation {
     Segmentation {
         request_id: "req-1".to_string(),
         instances: vec![
-            Instance { id: 3, label: "cup".into(), confidence: 0.87, bbox: BBox { x: 10, y: 20, w: 30, h: 40 }, mask: Some(mask) },
-            Instance { id: 4, label: "bowl".into(), confidence: 0.5, bbox: BBox { x: 1, y: 2, w: 3, h: 5 }, mask: None },
+            Instance {
+                id: 3,
+                label: "cup".into(),
+                confidence: 0.87,
+                bbox: BBox {
+                    x: 10,
+                    y: 20,
+                    w: 30,
+                    h: 40,
+                },
+                mask: Some(mask),
+            },
+            Instance {
+                id: 4,
+                label: "bowl".into(),
+                confidence: 0.5,
+                bbox: BBox {
+                    x: 1,
+                    y: 2,
+                    w: 3,
+                    h: 5,
+                },
+                mask: None,
+            },
         ],
     }
 }
@@ -93,8 +117,14 @@ fn logged_entity_paths_equal_item_paths() {
     let (rec, storage) = memory_recording();
     log_items(&rec, &items).expect("log");
 
-    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
-    let logged: BTreeSet<EntityPath> = data_chunks(&storage).iter().map(|c| c.entity_path().clone()).collect();
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage)
+        .iter()
+        .map(|c| c.entity_path().clone())
+        .collect();
     assert_eq!(logged, expected);
     // Sanity on the fixture: 1 image + (annotation, mask, bbox) + bbox = 5 distinct paths.
     assert_eq!(expected.len(), 5);
@@ -114,7 +144,10 @@ fn one_logged_row_per_item() {
 fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     // Rerun stores Boxes2D as centers + half sizes: bbox x=10 y=20 w=30 h=40 -> center (25, 40), half (15, 20).
     let items = segmentation_items(ROOT, &segmentation());
-    let bbox_item = items.iter().find(|i| i.path == "camera/image/instances/3/bbox").expect("bbox item");
+    let bbox_item = items
+        .iter()
+        .find(|i| i.path == "camera/image/instances/3/bbox")
+        .expect("bbox item");
     let colour = match &bbox_item.primitive {
         visualizer_core::scene::Primitive::Boxes2D { colors, .. } => colors[0],
         other => panic!("expected Boxes2D, got {other:?}"),
@@ -125,7 +158,10 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     let chunks = data_chunks(&storage);
     assert_eq!(chunks.len(), 1);
     let chunk = &chunks[0];
-    assert_eq!(chunk.entity_path(), &EntityPath::from("camera/image/instances/3/bbox"));
+    assert_eq!(
+        chunk.entity_path(),
+        &EntityPath::from("camera/image/instances/3/bbox")
+    );
 
     let centers: Vec<[f32; 2]> = chunk
         .iter_component::<Position2D>(Boxes2D::descriptor_centers().component)
@@ -137,7 +173,11 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
         .collect();
     let labels: Vec<String> = chunk
         .iter_component::<Text>(Boxes2D::descriptor_labels().component)
-        .flat_map(|row| row.iter().map(|t| t.as_str().to_string()).collect::<Vec<_>>())
+        .flat_map(|row| {
+            row.iter()
+                .map(|t| t.as_str().to_string())
+                .collect::<Vec<_>>()
+        })
         .collect();
     let colours: Vec<[u8; 4]> = chunk
         .iter_component::<Color>(Boxes2D::descriptor_colors().component)
@@ -165,7 +205,13 @@ fn comparisons() -> Vec<MaskComparison> {
             boundary_distance: Some(2.5),
             non_overlap_pixels: Some(42),
         },
-        MaskComparison { a_id: 3, b_id: 4, centroid: None, boundary_distance: None, non_overlap_pixels: Some(7) },
+        MaskComparison {
+            a_id: 3,
+            b_id: 4,
+            centroid: None,
+            boundary_distance: None,
+            non_overlap_pixels: Some(7),
+        },
     ]
 }
 
@@ -176,15 +222,24 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
     log_items(&rec, &items).expect("log comparisons");
     let chunks = data_chunks(&storage);
 
-    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
     // Sanity on the fixture: centroids + link + summary, then summary only.
     assert_eq!(expected.len(), 4);
-    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
 
     let centroids_path = EntityPath::from("camera/image/comparisons/1-2/centroids");
-    let chunk = chunks.iter().find(|c| c.entity_path() == &centroids_path).expect("centroids chunk");
+    let chunk = chunks
+        .iter()
+        .find(|c| c.entity_path() == &centroids_path)
+        .expect("centroids chunk");
     let positions: Vec<[f32; 2]> = chunk
         .iter_component::<Position2D>(Points2D::descriptor_positions().component)
         .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
@@ -194,14 +249,24 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
 
 #[test]
 fn geometry_and_pose_items_are_logged_at_their_paths() {
-    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
     let objects = [ObjectGeometry {
         id: 4,
         points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
         center: [0.1, 0.2, 1.05],
-        plane: Some(Plane { normal: [0.0, 0.0, -1.0], d: 1.0 }),
+        plane: Some(Plane {
+            normal: [0.0, 0.0, -1.0],
+            d: 1.0,
+        }),
     }];
-    let poses = [ObjectPose { id: 4, position: [0.1, 0.2, 1.0], orientation: [0.0, 0.0, 0.0, 1.0] }];
+    let poses = [ObjectPose {
+        id: 4,
+        position: [0.1, 0.2, 1.0],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+    }];
     let mut items = geometry_items(ROOT, &objects, &style);
     items.extend(pose_items(ROOT, &poses, &style));
 
@@ -209,22 +274,39 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
     log_items(&rec, &items).expect("log 3D items");
     let chunks = data_chunks(&storage);
 
-    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
     // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
     assert_eq!(expected.len(), 5);
-    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
 }
 
 #[test]
 fn pose_comparison_items_are_logged_at_their_paths() {
-    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let comparisons = [PoseComparison {
         id: 7,
-        target: ObjectPose { id: 7, position: [0.0, 0.0, 1.0], orientation: [0.0, 0.0, 0.0, 1.0] },
-        actual: ObjectPose { id: 7, position: [0.03, -0.04, 1.0], orientation: [0.0, 0.0, h, h] },
+        target: ObjectPose {
+            id: 7,
+            position: [0.0, 0.0, 1.0],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+        },
+        actual: ObjectPose {
+            id: 7,
+            position: [0.03, -0.04, 1.0],
+            orientation: [0.0, 0.0, h, h],
+        },
         dx: 0.03,
         dy: -0.04,
         dz: 0.0,
@@ -236,27 +318,77 @@ fn pose_comparison_items_are_logged_at_their_paths() {
     log_items(&rec, &items).expect("log pose comparisons");
     let chunks = data_chunks(&storage);
 
-    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
     // Sanity on the fixture: target, actual, offset, summary.
     assert_eq!(expected.len(), 4);
-    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
 }
 
 #[test]
 fn empty_labels_and_colors_send_no_text_or_color_component() {
     // Cycle 8 rule 1: empty `labels` / `colors` -> `with_labels` / `with_colors` not called.
-    let item = |path: &str, primitive: Primitive| LogItem { path: path.to_string(), primitive };
+    let item = |path: &str, primitive: Primitive| LogItem {
+        path: path.to_string(),
+        primitive,
+    };
     let items = vec![
-        item("t/points2d", Primitive::Points2D { positions: vec![[1.0, 2.0]], labels: vec![], colors: vec![] }),
-        item("t/strips2d", Primitive::LineStrips2D { strips: vec![vec![[0.0, 0.0], [1.0, 1.0]]], labels: vec![], colors: vec![] }),
-        item("t/boxes2d", Primitive::Boxes2D { mins: vec![[0.0, 0.0]], sizes: vec![[1.0, 1.0]], labels: vec![], colors: vec![] }),
-        item("t/points3d", Primitive::Points3D { positions: vec![[1.0, 2.0, 3.0]], labels: vec![], colors: vec![] }),
-        item("t/strips3d", Primitive::LineStrips3D { strips: vec![vec![[0.0; 3], [1.0; 3]]], labels: vec![], colors: vec![] }),
+        item(
+            "t/points2d",
+            Primitive::Points2D {
+                positions: vec![[1.0, 2.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/strips2d",
+            Primitive::LineStrips2D {
+                strips: vec![vec![[0.0, 0.0], [1.0, 1.0]]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/boxes2d",
+            Primitive::Boxes2D {
+                mins: vec![[0.0, 0.0]],
+                sizes: vec![[1.0, 1.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/points3d",
+            Primitive::Points3D {
+                positions: vec![[1.0, 2.0, 3.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/strips3d",
+            Primitive::LineStrips3D {
+                strips: vec![vec![[0.0; 3], [1.0; 3]]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
         item(
             "t/arrows3d",
-            Primitive::Arrows3D { origins: vec![[0.0; 3]], vectors: vec![[1.0, 0.0, 0.0]], labels: vec![], colors: vec![] },
+            Primitive::Arrows3D {
+                origins: vec![[0.0; 3]],
+                vectors: vec![[1.0, 0.0, 0.0]],
+                labels: vec![],
+                colors: vec![],
+            },
         ),
     ];
     let forbidden = [
@@ -292,16 +424,33 @@ fn empty_labels_and_colors_send_no_text_or_color_component() {
 
 #[test]
 fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
-    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
-    let objects = [ObjectGeometry { id: 4, points: vec![[0.0, 0.0, 1.0]], center: [0.0, 0.0, 1.0], plane: None }];
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
+    let objects = [ObjectGeometry {
+        id: 4,
+        points: vec![[0.0, 0.0, 1.0]],
+        center: [0.0, 0.0, 1.0],
+        plane: None,
+    }];
     let items = geometry_items(ROOT, &objects, &style);
-    let points_item = items.iter().find(|i| i.path.ends_with("/points")).expect("points item");
+    let points_item = items
+        .iter()
+        .find(|i| i.path.ends_with("/points"))
+        .expect("points item");
 
     let (rec, storage) = memory_recording();
     log_items(&rec, std::slice::from_ref(points_item)).expect("log");
     let chunks = data_chunks(&storage);
     assert_eq!(chunks.len(), 1);
     let descriptors: Vec<_> = chunks[0].component_descriptors().cloned().collect();
-    assert!(!descriptors.contains(&Points3D::descriptor_labels()), "labels sent: {descriptors:?}");
-    assert!(descriptors.contains(&Points3D::descriptor_colors()), "colors missing: {descriptors:?}");
+    assert!(
+        !descriptors.contains(&Points3D::descriptor_labels()),
+        "labels sent: {descriptors:?}"
+    );
+    assert!(
+        descriptors.contains(&Points3D::descriptor_colors()),
+        "colors missing: {descriptors:?}"
+    );
 }

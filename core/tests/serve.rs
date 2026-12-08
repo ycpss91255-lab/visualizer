@@ -29,14 +29,21 @@ fn config(public_host: &str, web_port: u16, grpc_port: u16) -> ServeConfig {
 
 /// A port that was free a moment ago (bind to 0, read it, drop the listener).
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").expect("bind 0").local_addr().expect("addr").port()
+    TcpListener::bind("127.0.0.1:0")
+        .expect("bind 0")
+        .local_addr()
+        .expect("addr")
+        .port()
 }
 
 /// Two distinct free ports.
 fn two_free_ports() -> (u16, u16) {
     let a = TcpListener::bind("127.0.0.1:0").expect("bind 0");
     let b = TcpListener::bind("127.0.0.1:0").expect("bind 0");
-    (a.local_addr().unwrap().port(), b.local_addr().unwrap().port())
+    (
+        a.local_addr().unwrap().port(),
+        b.local_addr().unwrap().port(),
+    )
 }
 
 /// Connect, retrying until `WAIT` (servers may bind in a background thread).
@@ -45,7 +52,9 @@ fn connect_with_retry(port: u16) -> TcpStream {
     loop {
         match TcpStream::connect(("127.0.0.1", port)) {
             Ok(stream) => return stream,
-            Err(err) if Instant::now() >= deadline => panic!("port {port} never accepted a connection: {err}"),
+            Err(err) if Instant::now() >= deadline => {
+                panic!("port {port} never accepted a connection: {err}")
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(50)),
         }
     }
@@ -54,9 +63,15 @@ fn connect_with_retry(port: u16) -> TcpStream {
 fn http_get_root(port: u16) -> String {
     let mut stream = connect_with_retry(port);
     stream.set_read_timeout(Some(WAIT)).unwrap();
-    write!(stream, "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").unwrap();
+    write!(
+        stream,
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).expect("read HTTP response");
+    stream
+        .read_to_end(&mut response)
+        .expect("read HTTP response");
     String::from_utf8_lossy(&response).into_owned()
 }
 
@@ -69,7 +84,18 @@ fn items() -> Vec<visualizer_core::scene::LogItem> {
     };
     let seg = Segmentation {
         request_id: "req-1".into(),
-        instances: vec![Instance { id: 1, label: "cup".into(), confidence: 0.9, bbox: BBox { x: 0, y: 0, w: 1, h: 1 }, mask: None }],
+        instances: vec![Instance {
+            id: 1,
+            label: "cup".into(),
+            confidence: 0.9,
+            bbox: BBox {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+            },
+            mask: None,
+        }],
     };
     let mut items = frame_items("camera/image", &frame);
     items.extend(segmentation_items("camera/image", &seg));
@@ -80,12 +106,18 @@ fn items() -> Vec<visualizer_core::scene::LogItem> {
 
 #[test]
 fn grpc_url_uses_public_host_and_grpc_port() {
-    assert_eq!(grpc_url(&config("192.168.1.20", 9090, 9876)), "rerun+http://192.168.1.20:9876/proxy");
+    assert_eq!(
+        grpc_url(&config("192.168.1.20", 9090, 9876)),
+        "rerun+http://192.168.1.20:9876/proxy"
+    );
 }
 
 #[test]
 fn grpc_url_with_host_name() {
-    assert_eq!(grpc_url(&config("robot-pc.local", 9090, 9876)), "rerun+http://robot-pc.local:9876/proxy");
+    assert_eq!(
+        grpc_url(&config("robot-pc.local", 9090, 9876)),
+        "rerun+http://robot-pc.local:9876/proxy"
+    );
 }
 
 #[test]
@@ -101,7 +133,10 @@ fn viewer_url_with_host_name() {
     let url = viewer_url(&config("robot-pc.local", 8080, 9877));
     assert!(url.starts_with("http://robot-pc.local:8080/?url="), "{url}");
     let query = &url["http://robot-pc.local:8080/?url=".len()..];
-    assert!(!query.contains(':') && !query.contains('/') && !query.contains('+'), "query not encoded: {query}");
+    assert!(
+        !query.contains(':') && !query.contains('/') && !query.contains('+'),
+        "query not encoded: {query}"
+    );
     assert!(query.starts_with("rerun%2Bhttp%3A%2F%2F"), "{query}");
     assert!(query.ends_with("%3A9877%2Fproxy"), "{query}");
 }
@@ -119,11 +154,23 @@ fn bind_ip_does_not_leak_into_urls() {
 #[test]
 fn server_serves_viewer_html_accepts_grpc_and_logs_items() {
     let (web_port, grpc_port) = two_free_ports();
-    let server = start("visualizer_core_serve_test", &config("127.0.0.1", web_port, grpc_port)).expect("start server");
+    let server = start(
+        "visualizer_core_serve_test",
+        &config("127.0.0.1", web_port, grpc_port),
+    )
+    .expect("start server");
 
     let response = http_get_root(web_port);
-    assert!(response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200"), "status line: {:.80}", response);
-    assert!(response.to_ascii_lowercase().contains("<html"), "body is not HTML: {:.300}", response);
+    assert!(
+        response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200"),
+        "status line: {:.80}",
+        response
+    );
+    assert!(
+        response.to_ascii_lowercase().contains("<html"),
+        "body is not HTML: {:.300}",
+        response
+    );
 
     let _grpc = connect_with_retry(grpc_port);
 
@@ -134,7 +181,10 @@ fn server_serves_viewer_html_accepts_grpc_and_logs_items() {
 fn web_port_in_use_is_an_error_not_a_panic() {
     let taken = TcpListener::bind("127.0.0.1:0").expect("bind 0");
     let web_port = taken.local_addr().unwrap().port();
-    let result: Result<_, ServeError> = start("visualizer_core_serve_test", &config("127.0.0.1", web_port, free_port()));
+    let result: Result<_, ServeError> = start(
+        "visualizer_core_serve_test",
+        &config("127.0.0.1", web_port, free_port()),
+    );
     let err = result.err().expect("taken web port must be an Err");
     assert!(!err.to_string().is_empty());
     drop(taken);
@@ -144,7 +194,10 @@ fn web_port_in_use_is_an_error_not_a_panic() {
 fn grpc_port_in_use_is_an_error_not_a_panic() {
     let taken = TcpListener::bind("127.0.0.1:0").expect("bind 0");
     let grpc_port = taken.local_addr().unwrap().port();
-    let result: Result<_, ServeError> = start("visualizer_core_serve_test", &config("127.0.0.1", free_port(), grpc_port));
+    let result: Result<_, ServeError> = start(
+        "visualizer_core_serve_test",
+        &config("127.0.0.1", free_port(), grpc_port),
+    );
     let err = result.err().expect("taken gRPC port must be an Err");
     assert!(!err.to_string().is_empty());
     drop(taken);
@@ -153,11 +206,18 @@ fn grpc_port_in_use_is_an_error_not_a_panic() {
 #[test]
 fn dropping_server_stops_serving_web_port() {
     let (web_port, grpc_port) = two_free_ports();
-    let server = start("visualizer_core_serve_test", &config("127.0.0.1", web_port, grpc_port)).expect("start server");
+    let server = start(
+        "visualizer_core_serve_test",
+        &config("127.0.0.1", web_port, grpc_port),
+    )
+    .expect("start server");
     drop(server);
     let deadline = Instant::now() + WAIT;
     while TcpListener::bind(("127.0.0.1", web_port)).is_err() {
-        assert!(Instant::now() < deadline, "web port {web_port} still bound after drop");
+        assert!(
+            Instant::now() < deadline,
+            "web port {web_port} still bound after drop"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }

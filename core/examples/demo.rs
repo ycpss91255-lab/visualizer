@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use visualizer_core::rerun_log::log_items;
 use visualizer_core::scene::{
-    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items, segmentation_items, LogItem,
+    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
+    segmentation_items, LogItem,
 };
 use visualizer_core::serve::{start, viewer_url, ServeConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat,
-    Plane, Point2, PoseComparison, Segmentation,
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
 };
 
 const IMAGE_ROOT: &str = "camera/image";
@@ -23,7 +24,10 @@ const SCENE_ROOT: &str = "scene";
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
 // Demo-only display sizes (metres).
-const STYLE: Style3D = Style3D { plane_half_size: 0.15, axis_length: 0.1 };
+const STYLE: Style3D = Style3D {
+    plane_half_size: 0.15,
+    axis_length: 0.1,
+};
 
 fn env_var(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))
@@ -31,7 +35,9 @@ fn env_var(name: &str) -> Result<String, String> {
 
 fn env_port(name: &str) -> Result<u16, String> {
     let value = env_var(name)?;
-    value.parse().map_err(|_| format!("{name}={value:?} is not a valid port"))
+    value
+        .parse()
+        .map_err(|_| format!("{name}={value:?} is not a valid port"))
 }
 
 fn config_from_env() -> Result<ServeConfig, String> {
@@ -79,15 +85,42 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
     let phase = tick as f64 * 0.2;
     let request_id = format!("demo-{tick}");
 
-    let frame = Frame { request_id: request_id.clone(), stamp_ns: tick * 1_000_000_000, frame_id: "camera_color_optical_frame".into(), image: gradient_image(shift) };
+    let frame = Frame {
+        request_id: request_id.clone(),
+        stamp_ns: tick * 1_000_000_000,
+        frame_id: "camera_color_optical_frame".into(),
+        image: gradient_image(shift),
+    };
 
-    let a = BBox { x: 40 + shift, y: 60, w: 80, h: 70 };
-    let b = BBox { x: 180, y: 90 + shift / 2, w: 90, h: 60 };
+    let a = BBox {
+        x: 40 + shift,
+        y: 60,
+        w: 80,
+        h: 70,
+    };
+    let b = BBox {
+        x: 180,
+        y: 90 + shift / 2,
+        w: 90,
+        h: 60,
+    };
     let segmentation = Segmentation {
         request_id: request_id.clone(),
         instances: vec![
-            Instance { id: 1, label: "cup".into(), confidence: 0.92, bbox: a.clone(), mask: Some(rect_mask(&a)) },
-            Instance { id: 2, label: "box".into(), confidence: 0.71, bbox: b.clone(), mask: Some(rect_mask(&b)) },
+            Instance {
+                id: 1,
+                label: "cup".into(),
+                confidence: 0.92,
+                bbox: a.clone(),
+                mask: Some(rect_mask(&a)),
+            },
+            Instance {
+                id: 2,
+                label: "box".into(),
+                confidence: 0.71,
+                bbox: b.clone(),
+                mask: Some(rect_mask(&b)),
+            },
         ],
     };
 
@@ -96,7 +129,13 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
     let comparison = MaskComparison {
         a_id: 1,
         b_id: 2,
-        centroid: Some(CentroidDelta { a: ca, b: cb, dx, dy, distance: dx.hypot(dy) }),
+        centroid: Some(CentroidDelta {
+            a: ca,
+            b: cb,
+            dx,
+            dy,
+            distance: dx.hypot(dy),
+        }),
         boundary_distance: Some(dx.abs() - 85.0),
         non_overlap_pixels: Some(u64::from(a.w * a.h + b.w * b.h)),
     };
@@ -105,13 +144,33 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
     let center = [0.05 * phase.sin(), 0.0, 1.0];
     let tilt: f64 = 0.3;
     let normal = [0.0, -tilt.cos(), -tilt.sin()];
-    let plane = Plane { normal, d: -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]) };
-    let geometry = ObjectGeometry { id: 1, points: plane_points(center, tilt), center, plane: Some(plane) };
+    let plane = Plane {
+        normal,
+        d: -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]),
+    };
+    let geometry = ObjectGeometry {
+        id: 1,
+        points: plane_points(center, tilt),
+        center,
+        plane: Some(plane),
+    };
 
     let yaw = 0.5 * phase.sin();
-    let actual = ObjectPose { id: 1, position: center, orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()] };
-    let target = ObjectPose { id: 1, position: [0.0, 0.02, 1.0], orientation: [0.0, 0.0, 0.0, 1.0] };
-    let d = [actual.position[0] - target.position[0], actual.position[1] - target.position[1], actual.position[2] - target.position[2]];
+    let actual = ObjectPose {
+        id: 1,
+        position: center,
+        orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()],
+    };
+    let target = ObjectPose {
+        id: 1,
+        position: [0.0, 0.02, 1.0],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+    };
+    let d = [
+        actual.position[0] - target.position[0],
+        actual.position[1] - target.position[1],
+        actual.position[2] - target.position[2],
+    ];
     let pose_comparison = PoseComparison {
         id: 1,
         target,
@@ -127,7 +186,11 @@ fn synthetic_items(tick: i64) -> Vec<LogItem> {
     items.extend(comparison_items(IMAGE_ROOT, &[comparison]));
     items.extend(geometry_items(SCENE_ROOT, &[geometry], &STYLE));
     items.extend(pose_items(SCENE_ROOT, &[actual], &STYLE));
-    items.extend(pose_comparison_items(SCENE_ROOT, &[pose_comparison], &STYLE));
+    items.extend(pose_comparison_items(
+        SCENE_ROOT,
+        &[pose_comparison],
+        &STYLE,
+    ));
     items
 }
 
@@ -156,7 +219,10 @@ fn rect_mask(b: &BBox) -> Mask {
 }
 
 fn centre(b: &BBox) -> Point2 {
-    Point2 { x: f64::from(b.x) + f64::from(b.w) / 2.0, y: f64::from(b.y) + f64::from(b.h) / 2.0 }
+    Point2 {
+        x: f64::from(b.x) + f64::from(b.w) / 2.0,
+        y: f64::from(b.y) + f64::from(b.h) / 2.0,
+    }
 }
 
 /// 11x11 grid of points on the tilted plane around `center` (tilt about the x axis).
@@ -165,7 +231,11 @@ fn plane_points(center: [f64; 3], tilt: f64) -> Vec<[f32; 3]> {
     for i in -5..=5 {
         for j in -5..=5 {
             let (u, v) = (f64::from(i) * 0.01, f64::from(j) * 0.01);
-            points.push([(center[0] + u) as f32, (center[1] + v * tilt.sin()) as f32, (center[2] - v * tilt.cos()) as f32]);
+            points.push([
+                (center[0] + u) as f32,
+                (center[1] + v * tilt.sin()) as f32,
+                (center[2] - v * tilt.cos()) as f32,
+            ]);
         }
     }
     points

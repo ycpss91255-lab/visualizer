@@ -13,11 +13,24 @@ fn frame(format: PixelFormat, width: u32, height: u32, data: Vec<u8>) -> Frame {
 }
 
 fn single_image(items: &[LogItem]) -> (&str, u32, u32, &ColorModel, &[u8]) {
-    assert_eq!(items.len(), 1, "frame_items must yield exactly one item: {items:?}");
+    assert_eq!(
+        items.len(),
+        1,
+        "frame_items must yield exactly one item: {items:?}"
+    );
     match &items[0].primitive {
-        Primitive::Image { width, height, color_model, data } => {
-            (items[0].path.as_str(), *width, *height, color_model, data.as_slice())
-        }
+        Primitive::Image {
+            width,
+            height,
+            color_model,
+            data,
+        } => (
+            items[0].path.as_str(),
+            *width,
+            *height,
+            color_model,
+            data.as_slice(),
+        ),
         other => panic!("expected Primitive::Image, got {other:?}"),
     }
 }
@@ -25,7 +38,10 @@ fn single_image(items: &[LogItem]) -> (&str, u32, u32, &ColorModel, &[u8]) {
 #[test]
 fn rgb8_frame_becomes_one_rgb_image_at_root_with_identical_bytes() {
     let data: Vec<u8> = (0..2 * 2 * 3).map(|v| v as u8 * 10).collect();
-    let items = frame_items("camera/image", &frame(PixelFormat::Rgb8, 2, 2, data.clone()));
+    let items = frame_items(
+        "camera/image",
+        &frame(PixelFormat::Rgb8, 2, 2, data.clone()),
+    );
     let (path, w, h, model, bytes) = single_image(&items);
     assert_eq!(path, "camera/image");
     assert_eq!((w, h), (2, 2));

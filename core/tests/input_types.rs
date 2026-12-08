@@ -25,19 +25,37 @@ fn color_image_mono8_needs_one_byte_per_pixel() {
 #[test]
 fn color_image_too_short_reports_expected_and_actual() {
     let err = ColorImage::new(2, 2, PixelFormat::Rgb8, vec![0; 11]).unwrap_err();
-    assert_eq!(err, InputError::DataLength { expected: 12, actual: 11 });
+    assert_eq!(
+        err,
+        InputError::DataLength {
+            expected: 12,
+            actual: 11
+        }
+    );
 }
 
 #[test]
 fn color_image_too_long_reports_expected_and_actual() {
     let err = ColorImage::new(2, 2, PixelFormat::Mono8, vec![0; 5]).unwrap_err();
-    assert_eq!(err, InputError::DataLength { expected: 4, actual: 5 });
+    assert_eq!(
+        err,
+        InputError::DataLength {
+            expected: 4,
+            actual: 5
+        }
+    );
 }
 
 #[test]
 fn color_image_mono8_given_rgb_sized_buffer_is_rejected() {
     let err = ColorImage::new(2, 2, PixelFormat::Mono8, vec![0; 12]).unwrap_err();
-    assert_eq!(err, InputError::DataLength { expected: 4, actual: 12 });
+    assert_eq!(
+        err,
+        InputError::DataLength {
+            expected: 4,
+            actual: 12
+        }
+    );
 }
 
 #[test]
@@ -67,9 +85,21 @@ fn mask_from_mono8_accepts_exact_length() {
 #[test]
 fn mask_wrong_length_reports_expected_and_actual() {
     let err = Mask::from_mono8(3, 2, vec![0; 5]).unwrap_err();
-    assert_eq!(err, InputError::DataLength { expected: 6, actual: 5 });
+    assert_eq!(
+        err,
+        InputError::DataLength {
+            expected: 6,
+            actual: 5
+        }
+    );
     let err = Mask::from_mono8(3, 2, vec![0; 7]).unwrap_err();
-    assert_eq!(err, InputError::DataLength { expected: 6, actual: 7 });
+    assert_eq!(
+        err,
+        InputError::DataLength {
+            expected: 6,
+            actual: 7
+        }
+    );
 }
 
 #[test]
@@ -80,9 +110,15 @@ fn mask_zero_by_zero_is_valid() {
 
 #[test]
 fn input_error_is_a_displayable_std_error() {
-    let err = InputError::DataLength { expected: 12, actual: 11 };
+    let err = InputError::DataLength {
+        expected: 12,
+        actual: 11,
+    };
     let as_std: &dyn std::error::Error = &err;
     let text = as_std.to_string();
-    assert!(text.contains("12") && text.contains("11"), "message should mention both lengths: {text}");
+    assert!(
+        text.contains("12") && text.contains("11"),
+        "message should mention both lengths: {text}"
+    );
     assert!(!InputError::Overflow.to_string().is_empty());
 }

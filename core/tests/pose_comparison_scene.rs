@@ -7,7 +7,10 @@ use visualizer_core::{ObjectPose, PoseComparison};
 
 const ROOT: &str = "scene";
 const TOL: f32 = 1e-5;
-const STYLE: Style3D = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+const STYLE: Style3D = Style3D {
+    plane_half_size: 0.5,
+    axis_length: 0.2,
+};
 const L: f32 = 0.2;
 const IDENTITY: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
@@ -20,32 +23,60 @@ fn paths(items: &[LogItem]) -> Vec<&str> {
 }
 
 fn item<'a>(items: &'a [LogItem], path: &str) -> &'a LogItem {
-    items.iter().find(|i| i.path == path).unwrap_or_else(|| panic!("no item {path}: {:?}", paths(items)))
+    items
+        .iter()
+        .find(|i| i.path == path)
+        .unwrap_or_else(|| panic!("no item {path}: {:?}", paths(items)))
 }
 
 fn assert_vec3_eq(actual: &[[f32; 3]], expected: &[[f32; 3]]) {
-    assert_eq!(actual.len(), expected.len(), "length: {actual:?} vs {expected:?}");
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "length: {actual:?} vs {expected:?}"
+    );
     for (i, (a, e)) in actual.iter().zip(expected).enumerate() {
         for k in 0..3 {
-            assert!((a[k] - e[k]).abs() <= TOL, "element {i} component {k}: {actual:?} vs {expected:?}");
+            assert!(
+                (a[k] - e[k]).abs() <= TOL,
+                "element {i} component {k}: {actual:?} vs {expected:?}"
+            );
         }
     }
 }
 
+/// Borrowed (origins, vectors, labels, colors) of an Arrows3D item.
+type ArrowsView<'a> = (&'a [[f32; 3]], &'a [[f32; 3]], &'a [String], &'a [Rgba]);
+
 /// (origins, vectors, labels, colors) of an Arrows3D item.
-fn arrows3d(item: &LogItem) -> (&[[f32; 3]], &[[f32; 3]], &[String], &[Rgba]) {
+fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     match &item.primitive {
-        Primitive::Arrows3D { origins, vectors, labels, colors } => {
-            (origins.as_slice(), vectors.as_slice(), labels.as_slice(), colors.as_slice())
-        }
+        Primitive::Arrows3D {
+            origins,
+            vectors,
+            labels,
+            colors,
+        } => (
+            origins.as_slice(),
+            vectors.as_slice(),
+            labels.as_slice(),
+            colors.as_slice(),
+        ),
         other => panic!("expected Arrows3D at {}, got {other:?}", item.path),
     }
 }
 
+/// Borrowed (strips, labels, colors) of a LineStrips3D item.
+type StripsView<'a> = (&'a [Vec<[f32; 3]>], &'a [String], &'a [Rgba]);
+
 /// (strips, labels, colors) of a LineStrips3D item.
-fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[String], &[Rgba]) {
+fn strips3d(item: &LogItem) -> StripsView<'_> {
     match &item.primitive {
-        Primitive::LineStrips3D { strips, labels, colors } => (strips.as_slice(), labels.as_slice(), colors.as_slice()),
+        Primitive::LineStrips3D {
+            strips,
+            labels,
+            colors,
+        } => (strips.as_slice(), labels.as_slice(), colors.as_slice()),
         other => panic!("expected LineStrips3D at {}, got {other:?}", item.path),
     }
 }
@@ -58,7 +89,11 @@ fn text(item: &LogItem) -> &str {
 }
 
 fn pose(id: u32, position: [f64; 3], orientation: [f64; 4]) -> ObjectPose {
-    ObjectPose { id, position, orientation }
+    ObjectPose {
+        id,
+        position,
+        orientation,
+    }
 }
 
 /// target (0,0,1) identity; actual (0.03,-0.04,1) rotated 90° about z; dx .03, dy -.04, dz 0, distance .05.
@@ -93,21 +128,29 @@ fn comparison_yields_target_actual_offset_summary_in_order() {
 #[test]
 fn target_axes_are_at_target_with_half_transparent_colours() {
     let items = pose_comparison_items(ROOT, &[known(7)], &STYLE);
-    let (origins, vectors, labels, colors) = arrows3d(item(&items, "scene/pose_comparisons/7/target"));
+    let (origins, vectors, labels, colors) =
+        arrows3d(item(&items, "scene/pose_comparisons/7/target"));
     assert_vec3_eq(origins, &[[0.0, 0.0, 1.0]; 3]);
     assert_vec3_eq(vectors, &[[L, 0.0, 0.0], [0.0, L, 0.0], [0.0, 0.0, L]]);
     assert_eq!(labels, &["x".to_string(), "y".to_string(), "z".to_string()]);
-    assert_eq!(colors, &[[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]]);
+    assert_eq!(
+        colors,
+        &[[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]]
+    );
 }
 
 #[test]
 fn actual_axes_are_at_actual_rotated_with_opaque_colours() {
     let items = pose_comparison_items(ROOT, &[known(7)], &STYLE);
-    let (origins, vectors, labels, colors) = arrows3d(item(&items, "scene/pose_comparisons/7/actual"));
+    let (origins, vectors, labels, colors) =
+        arrows3d(item(&items, "scene/pose_comparisons/7/actual"));
     assert_vec3_eq(origins, &[[0.03, -0.04, 1.0]; 3]);
     assert_vec3_eq(vectors, &[[0.0, L, 0.0], [-L, 0.0, 0.0], [0.0, 0.0, L]]);
     assert_eq!(labels, &["x".to_string(), "y".to_string(), "z".to_string()]);
-    assert_eq!(colors, &[[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]);
+    assert_eq!(
+        colors,
+        &[[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+    );
 }
 
 #[test]
@@ -131,7 +174,10 @@ fn summary_lists_dx_dy_dz_distance_with_three_decimals() {
 
 #[test]
 fn non_finite_distance_is_shown_as_question_mark() {
-    let c = PoseComparison { distance: f64::NAN, ..known(7) };
+    let c = PoseComparison {
+        distance: f64::NAN,
+        ..known(7)
+    };
     let items = pose_comparison_items(ROOT, &[c], &STYLE);
     let (_, labels, _) = strips3d(item(&items, "scene/pose_comparisons/7/offset"));
     assert_eq!(labels, &["? m".to_string()]);
@@ -143,7 +189,12 @@ fn non_finite_distance_is_shown_as_question_mark() {
 
 #[test]
 fn non_finite_deltas_are_shown_as_question_mark() {
-    let c = PoseComparison { dx: f64::INFINITY, dy: f64::NEG_INFINITY, dz: f64::NAN, ..known(7) };
+    let c = PoseComparison {
+        dx: f64::INFINITY,
+        dy: f64::NEG_INFINITY,
+        dz: f64::NAN,
+        ..known(7)
+    };
     let items = pose_comparison_items(ROOT, &[c], &STYLE);
     assert_eq!(
         text(item(&items, "scene/pose_comparisons/7/summary")),
@@ -159,7 +210,11 @@ fn invalid_target_quaternion_omits_only_target_axes() {
         let items = pose_comparison_items(ROOT, &[c], &STYLE);
         assert_eq!(
             paths(&items),
-            vec!["scene/pose_comparisons/7/actual", "scene/pose_comparisons/7/offset", "scene/pose_comparisons/7/summary"],
+            vec![
+                "scene/pose_comparisons/7/actual",
+                "scene/pose_comparisons/7/offset",
+                "scene/pose_comparisons/7/summary"
+            ],
             "target quaternion {q:?}"
         );
     }
@@ -173,7 +228,11 @@ fn invalid_actual_quaternion_omits_only_actual_axes() {
         let items = pose_comparison_items(ROOT, &[c], &STYLE);
         assert_eq!(
             paths(&items),
-            vec!["scene/pose_comparisons/7/target", "scene/pose_comparisons/7/offset", "scene/pose_comparisons/7/summary"],
+            vec![
+                "scene/pose_comparisons/7/target",
+                "scene/pose_comparisons/7/offset",
+                "scene/pose_comparisons/7/summary"
+            ],
             "actual quaternion {q:?}"
         );
     }
@@ -219,7 +278,10 @@ fn non_finite_target_position_omits_target_axes_and_offset() {
         let items = pose_comparison_items(ROOT, &[c], &STYLE);
         assert_eq!(
             paths(&items),
-            vec!["scene/pose_comparisons/7/actual", "scene/pose_comparisons/7/summary"],
+            vec![
+                "scene/pose_comparisons/7/actual",
+                "scene/pose_comparisons/7/summary"
+            ],
             "target position {position:?}"
         );
     }
@@ -232,7 +294,13 @@ fn non_finite_actual_position_omits_actual_axes_and_offset() {
     c.dy = f64::INFINITY;
     c.distance = f64::INFINITY;
     let items = pose_comparison_items(ROOT, &[c], &STYLE);
-    assert_eq!(paths(&items), vec!["scene/pose_comparisons/7/target", "scene/pose_comparisons/7/summary"]);
+    assert_eq!(
+        paths(&items),
+        vec![
+            "scene/pose_comparisons/7/target",
+            "scene/pose_comparisons/7/summary"
+        ]
+    );
     assert_eq!(
         text(item(&items, "scene/pose_comparisons/7/summary")),
         "dx: 0.030 m\ndy: ? m\ndz: 0.000 m\ndistance: ? m"
@@ -241,7 +309,13 @@ fn non_finite_actual_position_omits_actual_axes_and_offset() {
 
 #[test]
 fn values_rounding_to_zero_print_without_minus_sign() {
-    let c = PoseComparison { dx: -0.00001, dy: -0.0004, dz: -0.00001, distance: -0.00001, ..known(7) };
+    let c = PoseComparison {
+        dx: -0.00001,
+        dy: -0.0004,
+        dz: -0.00001,
+        distance: -0.00001,
+        ..known(7)
+    };
     let items = pose_comparison_items(ROOT, &[c], &STYLE);
     assert_eq!(
         text(item(&items, "scene/pose_comparisons/7/summary")),

@@ -2,10 +2,14 @@
 //! Each `Primitive` variant maps 1:1 onto the Rerun archetype of the same name.
 
 use crate::style::{
-    instance_color, label_text, metric_text, Style3D, AXIS_COLORS, COMPARISON_A_COLOR, COMPARISON_B_COLOR,
+    fixed_text, instance_color, label_text, metric_text, Style3D, AXIS_COLORS, COMPARISON_A_COLOR, COMPARISON_B_COLOR,
+    POSE_OFFSET_COLOR, TARGET_AXIS_COLORS,
 };
 use crate::vec3::{self, Vec3};
-use crate::{BBox, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat, Plane, Point2, Segmentation};
+use crate::{
+    BBox, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat, Plane, Point2, PoseComparison,
+    Segmentation,
+};
 
 /// Colour as `[r, g, b, a]`.
 pub type Rgba = [u8; 4];
@@ -266,18 +270,59 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
     poses
         .iter()
         .filter_map(|pose| {
-            let axes = vec3::quat_axes(pose.orientation)?;
-            let length = f64::from(style.axis_length);
-            let origin = vec3::to_f32(pose.position);
-            Some(LogItem {
-                path: format!("{}/pose", object_path(root, pose.id)),
-                primitive: Primitive::Arrows3D {
-                    origins: vec![origin; 3],
-                    vectors: axes.iter().map(|&a| vec3::to_f32(vec3::scale(a, length))).collect(),
-                    labels: ["x", "y", "z"].map(String::from).to_vec(),
-                    colors: AXIS_COLORS.to_vec(),
-                },
-            })
+            let primitive = pose_axes(pose, style, AXIS_COLORS)?;
+            Some(LogItem { path: format!("{}/pose", object_path(root, pose.id)), primitive })
         })
         .collect()
+}
+
+/// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite quaternion.
+fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
+    let axes = vec3::quat_axes(pose.orientation)?;
+    let length = f64::from(style.axis_length);
+    Some(Primitive::Arrows3D {
+        origins: vec![vec3::to_f32(pose.position); 3],
+        vectors: axes.iter().map(|&a| vec3::to_f32(vec3::scale(a, length))).collect(),
+        labels: ["x", "y", "z"].map(String::from).to_vec(),
+        colors: colors.to_vec(),
+    })
+}
+
+/// Per comparison, in input order: target axes, actual axes (each omitted if its quaternion is invalid),
+/// offset line, summary.
+pub fn pose_comparison_items(root: &str, comparisons: &[PoseComparison], style: &Style3D) -> Vec<LogItem> {
+    comparisons.iter().flat_map(|cmp| single_pose_comparison_items(root, cmp, style)).collect()
+}
+
+fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3D) -> Vec<LogItem> {
+    let base = format!("{root}/pose_comparisons/{}", cmp.id);
+    let metres = |v: f64| format!("{} m", fixed_text(v, 3));
+    let mut items = Vec::with_capacity(4);
+    if let Some(primitive) = pose_axes(&cmp.target, style, TARGET_AXIS_COLORS) {
+        items.push(LogItem { path: format!("{base}/target"), primitive });
+    }
+    if let Some(primitive) = pose_axes(&cmp.actual, style, AXIS_COLORS) {
+        items.push(LogItem { path: format!("{base}/actual"), primitive });
+    }
+    items.push(LogItem {
+        path: format!("{base}/offset"),
+        primitive: Primitive::LineStrips3D {
+            strips: vec![vec![vec3::to_f32(cmp.target.position), vec3::to_f32(cmp.actual.position)]],
+            labels: vec![metres(cmp.distance)],
+            colors: vec![POSE_OFFSET_COLOR],
+        },
+    });
+    items.push(LogItem {
+        path: format!("{base}/summary"),
+        primitive: Primitive::TextDocument {
+            text: format!(
+                "dx: {}\ndy: {}\ndz: {}\ndistance: {}",
+                metres(cmp.dx),
+                metres(cmp.dy),
+                metres(cmp.dz),
+                metres(cmp.distance)
+            ),
+        },
+    });
+    items
 }

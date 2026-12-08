@@ -39,8 +39,13 @@ pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
 
 /// `{value:.1}`, or `?` when non-finite.
 pub fn metric_text(value: f64) -> String {
+    fixed_text(value, 1)
+}
+
+/// `value` with `decimals` decimals, or `?` when non-finite.
+pub fn fixed_text(value: f64, decimals: usize) -> String {
     if value.is_finite() {
-        format!("{value:.1}")
+        format!("{value:.decimals$}")
     } else {
         "?".to_string()
     }
@@ -57,3 +62,8 @@ pub struct Style3D {
 
 /// Pose axis colours x, y, z.
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+
+/// Target pose axis colours x, y, z (half transparent).
+pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
+/// Colour of the target → actual offset line.
+pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];

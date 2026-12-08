@@ -208,3 +208,15 @@ pub struct ObjectPose {
     pub position: [f64; 3],
     pub orientation: [f64; 4],
 }
+
+/// Target vs actual pose of one object; deltas are `actual − target` (metres, xyz only).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PoseComparison {
+    pub id: u32,
+    pub target: ObjectPose,
+    pub actual: ObjectPose,
+    pub dx: f64,
+    pub dy: f64,
+    pub dz: f64,
+    pub distance: f64,
+}

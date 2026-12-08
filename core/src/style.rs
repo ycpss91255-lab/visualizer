@@ -1,0 +1,32 @@
+//! Display style [暫定]: instance colours and label text. Kept in one place so it is easy to change.
+
+use crate::scene::Rgba;
+
+/// Fixed palette; instance colour = `PALETTE[id % len]`.
+pub const PALETTE: [Rgba; 10] = [
+    [230, 25, 75, 255],
+    [60, 180, 75, 255],
+    [0, 130, 200, 255],
+    [245, 130, 48, 255],
+    [145, 30, 180, 255],
+    [70, 240, 240, 255],
+    [240, 50, 230, 255],
+    [210, 245, 60, 255],
+    [255, 225, 25, 255],
+    [0, 128, 128, 255],
+];
+
+/// Deterministic colour for an instance id.
+pub fn instance_color(id: u32) -> Rgba {
+    PALETTE[id as usize % PALETTE.len()]
+}
+
+/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; NaN confidence → `"?"`.
+pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
+    let name = if label.is_empty() { format!("#{id}") } else { label.to_string() };
+    if confidence.is_nan() {
+        format!("{name} ?")
+    } else {
+        format!("{name} {confidence:.2}")
+    }
+}

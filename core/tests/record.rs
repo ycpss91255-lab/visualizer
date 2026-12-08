@@ -201,3 +201,104 @@ fn missing_parent_directory_is_an_error_not_a_panic() {
     assert!(!err.to_string().is_empty());
     assert!(!missing.exists(), "the parent dir must not be created");
 }
+
+// --- Cycle 13: recording hardening [暫定] ---
+
+#[test]
+fn existing_file_is_an_error_and_left_untouched() {
+    let dir = ScratchDir::new("existing");
+    let rrd = dir.path().join("session.rrd");
+    std::fs::write(&rrd, b"keep me").unwrap();
+
+    let result: Result<_, ServeError> = start_with_recording(
+        APP_ID,
+        &serve_config(),
+        &RecordConfig {
+            enabled: true,
+            path: rrd.clone(),
+        },
+    );
+    let Err(err) = result else {
+        panic!("an existing file must not be overwritten");
+    };
+    assert!(!err.to_string().is_empty());
+    assert_eq!(
+        std::fs::read(&rrd).unwrap(),
+        b"keep me",
+        "file content changed"
+    );
+}
+
+/// Starting fails because `port` (web or gRPC) is taken: Err, and no .rrd file left behind.
+fn assert_start_failure_leaves_no_file(name: &str, take_web_port: bool) {
+    let dir = ScratchDir::new(name);
+    let rrd = dir.path().join("session.rrd");
+    let taken = TcpListener::bind("127.0.0.1:0").expect("bind 0");
+    let mut cfg = serve_config();
+    if take_web_port {
+        cfg.web_port = taken.local_addr().unwrap().port();
+    } else {
+        cfg.grpc_port = taken.local_addr().unwrap().port();
+    }
+
+    let result: Result<_, ServeError> = start_with_recording(
+        APP_ID,
+        &cfg,
+        &RecordConfig {
+            enabled: true,
+            path: rrd.clone(),
+        },
+    );
+    assert!(result.is_err(), "taken port must be an Err");
+    drop(result);
+    assert!(
+        !rrd.exists(),
+        "{} left behind after a failed start",
+        rrd.display()
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        0,
+        "nothing written"
+    );
+    drop(taken);
+}
+
+#[test]
+fn web_port_in_use_is_an_error_and_leaves_no_file() {
+    assert_start_failure_leaves_no_file("web-taken", true);
+}
+
+#[test]
+fn grpc_port_in_use_is_an_error_and_leaves_no_file() {
+    assert_start_failure_leaves_no_file("grpc-taken", false);
+}
+
+#[test]
+fn flush_makes_every_logged_item_readable_without_dropping_the_server() {
+    let dir = ScratchDir::new("flush");
+    let rrd = dir.path().join("session.rrd");
+    let items = items();
+
+    let server = start_with_recording(
+        APP_ID,
+        &serve_config(),
+        &RecordConfig {
+            enabled: true,
+            path: rrd.clone(),
+        },
+    )
+    .expect("start with recording");
+    log_items(server.recording(), &items).expect("log items");
+    server.flush().expect("flush");
+
+    // Server still alive: the file is read while it is open for writing.
+    let bytes = std::fs::read(&rrd).expect("rrd exists after flush");
+    assert!(bytes.starts_with(&RRD_FOURCC), "rrd magic missing");
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    assert_eq!(decoded_entity_paths(&rrd), expected);
+    drop(server);
+}

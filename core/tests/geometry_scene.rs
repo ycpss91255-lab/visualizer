@@ -277,3 +277,50 @@ fn pose_root_is_chosen_by_caller_and_empty_slice_is_empty() {
     assert_eq!(paths(&pose_items("a", &[pose(2, [0.0, 0.0, 0.0, 1.0])], &STYLE)), vec!["a/objects/2/pose"]);
     assert!(pose_items(ROOT, &[], &STYLE).is_empty());
 }
+
+// --- Cycle 8 robustness rules [暫定] ---
+
+#[test]
+fn non_finite_points_are_dropped() {
+    let pts = vec![[0.0, 0.0, 1.0], [f32::NAN, 0.0, 1.0], [0.0, f32::INFINITY, 1.0], [0.0, 0.0, f32::NEG_INFINITY], [1.0, 1.0, 1.0]];
+    let items = geometry_items(ROOT, &[object(4, pts, CENTER, None)], &STYLE);
+    let (positions, _, _) = points3d(item(&items, "scene/objects/4/points"));
+    assert_eq!(positions, &[[0.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
+}
+
+#[test]
+fn all_points_non_finite_omits_points_item() {
+    let items = geometry_items(ROOT, &[object(4, vec![[f32::NAN; 3], [f32::INFINITY, 0.0, 0.0]], CENTER, None)], &STYLE);
+    assert_eq!(paths(&items), vec!["scene/objects/4/center"]);
+}
+
+#[test]
+fn non_finite_center_omits_center_and_plane_items() {
+    for center in [[f64::NAN, 0.2, 1.0], [0.1, f64::INFINITY, 1.0], [0.1, 0.2, 1e300]] {
+        let items = geometry_items(ROOT, &[object(4, vec![[0.0, 0.0, 1.0]], center, plane([0.0, 0.0, -1.0], 1.0))], &STYLE);
+        assert_eq!(paths(&items), vec!["scene/objects/4/points"], "center {center:?}");
+    }
+}
+
+#[test]
+fn non_finite_plane_d_yields_no_plane_items() {
+    for d in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let items = geometry_items(ROOT, &[object(4, vec![], CENTER, plane([0.0, 0.0, -1.0], d))], &STYLE);
+        assert_eq!(paths(&items), vec!["scene/objects/4/center"], "d {d}");
+    }
+}
+
+#[test]
+fn non_finite_pose_position_yields_no_item() {
+    for position in [[f64::NAN, 0.0, 1.0], [0.0, f64::NEG_INFINITY, 1.0], [1e300, 0.0, 1.0]] {
+        let p = ObjectPose { id: 5, position, orientation: [0.0, 0.0, 0.0, 1.0] };
+        assert!(pose_items(ROOT, &[p], &STYLE).is_empty(), "position {position:?}");
+    }
+}
+
+#[test]
+fn huge_quaternion_components_do_not_overflow() {
+    // (0,0,1e200,1e200) is a valid 90° rotation about z: squaring naively overflows to inf.
+    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 1e200, 1e200])], &STYLE);
+    assert_vec3_eq(&pose_vectors(&items, 5), &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]]);
+}

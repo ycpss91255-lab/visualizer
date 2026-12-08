@@ -5,12 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use rerun::archetypes::{Boxes2D, Points2D};
+use rerun::archetypes::{Arrows3D, Boxes2D, LineStrips2D, LineStrips3D, Points2D, Points3D};
 use rerun::components::{Color, HalfSize2D, Position2D, Text};
 use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
 use visualizer_core::rerun_log::{log_items, LogError};
 use visualizer_core::scene::{
+    Primitive,
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items, segmentation_items, LogItem,
 };
 use visualizer_core::style::Style3D;
@@ -241,4 +242,66 @@ fn pose_comparison_items_are_logged_at_their_paths() {
     // Sanity on the fixture: target, actual, offset, summary.
     assert_eq!(expected.len(), 4);
     assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+}
+
+#[test]
+fn empty_labels_and_colors_send_no_text_or_color_component() {
+    // Cycle 8 rule 1: empty `labels` / `colors` -> `with_labels` / `with_colors` not called.
+    let item = |path: &str, primitive: Primitive| LogItem { path: path.to_string(), primitive };
+    let items = vec![
+        item("t/points2d", Primitive::Points2D { positions: vec![[1.0, 2.0]], labels: vec![], colors: vec![] }),
+        item("t/strips2d", Primitive::LineStrips2D { strips: vec![vec![[0.0, 0.0], [1.0, 1.0]]], labels: vec![], colors: vec![] }),
+        item("t/boxes2d", Primitive::Boxes2D { mins: vec![[0.0, 0.0]], sizes: vec![[1.0, 1.0]], labels: vec![], colors: vec![] }),
+        item("t/points3d", Primitive::Points3D { positions: vec![[1.0, 2.0, 3.0]], labels: vec![], colors: vec![] }),
+        item("t/strips3d", Primitive::LineStrips3D { strips: vec![vec![[0.0; 3], [1.0; 3]]], labels: vec![], colors: vec![] }),
+        item(
+            "t/arrows3d",
+            Primitive::Arrows3D { origins: vec![[0.0; 3]], vectors: vec![[1.0, 0.0, 0.0]], labels: vec![], colors: vec![] },
+        ),
+    ];
+    let forbidden = [
+        Points2D::descriptor_labels(),
+        Points2D::descriptor_colors(),
+        LineStrips2D::descriptor_labels(),
+        LineStrips2D::descriptor_colors(),
+        Boxes2D::descriptor_labels(),
+        Boxes2D::descriptor_colors(),
+        Points3D::descriptor_labels(),
+        Points3D::descriptor_colors(),
+        LineStrips3D::descriptor_labels(),
+        LineStrips3D::descriptor_colors(),
+        Arrows3D::descriptor_labels(),
+        Arrows3D::descriptor_colors(),
+    ];
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), items.len(), "one chunk per entity");
+    for chunk in &chunks {
+        for descriptor in chunk.component_descriptors() {
+            assert!(
+                !forbidden.contains(descriptor),
+                "{} sent {:?} although labels/colors were empty",
+                chunk.entity_path(),
+                descriptor.component
+            );
+        }
+    }
+}
+
+#[test]
+fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
+    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+    let objects = [ObjectGeometry { id: 4, points: vec![[0.0, 0.0, 1.0]], center: [0.0, 0.0, 1.0], plane: None }];
+    let items = geometry_items(ROOT, &objects, &style);
+    let points_item = items.iter().find(|i| i.path.ends_with("/points")).expect("points item");
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, std::slice::from_ref(points_item)).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    let descriptors: Vec<_> = chunks[0].component_descriptors().cloned().collect();
+    assert!(!descriptors.contains(&Points3D::descriptor_labels()), "labels sent: {descriptors:?}");
+    assert!(descriptors.contains(&Points3D::descriptor_colors()), "colors missing: {descriptors:?}");
 }

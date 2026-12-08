@@ -280,3 +280,11 @@ fn zero_area_instance_does_not_disturb_neighbours_order() {
         vec!["camera/image/instances/1/bbox", "camera/image/instances/3/bbox"]
     );
 }
+
+// --- Cycle 8 rule 5 [暫定] ---
+
+#[test]
+fn confidence_rounding_to_zero_prints_without_minus_sign() {
+    assert_eq!(bbox_label_for(-0.00001), "cup 0.00");
+    assert_eq!(bbox_label_for(-0.004), "cup 0.00");
+}

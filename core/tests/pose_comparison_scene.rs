@@ -208,3 +208,54 @@ fn root_is_chosen_by_caller() {
 fn empty_slice_yields_empty_vec() {
     assert!(pose_comparison_items(ROOT, &[], &STYLE).is_empty());
 }
+
+// --- Cycle 8 robustness rules [暫定] ---
+
+#[test]
+fn non_finite_target_position_omits_target_axes_and_offset() {
+    for position in [[f64::NAN, 0.0, 1.0], [0.0, 0.0, 1e300]] {
+        let mut c = known(7);
+        c.target.position = position;
+        let items = pose_comparison_items(ROOT, &[c], &STYLE);
+        assert_eq!(
+            paths(&items),
+            vec!["scene/pose_comparisons/7/actual", "scene/pose_comparisons/7/summary"],
+            "target position {position:?}"
+        );
+    }
+}
+
+#[test]
+fn non_finite_actual_position_omits_actual_axes_and_offset() {
+    let mut c = known(7);
+    c.actual.position = [0.03, f64::INFINITY, 1.0];
+    c.dy = f64::INFINITY;
+    c.distance = f64::INFINITY;
+    let items = pose_comparison_items(ROOT, &[c], &STYLE);
+    assert_eq!(paths(&items), vec!["scene/pose_comparisons/7/target", "scene/pose_comparisons/7/summary"]);
+    assert_eq!(
+        text(item(&items, "scene/pose_comparisons/7/summary")),
+        "dx: 0.030 m\ndy: ? m\ndz: 0.000 m\ndistance: ? m"
+    );
+}
+
+#[test]
+fn values_rounding_to_zero_print_without_minus_sign() {
+    let c = PoseComparison { dx: -0.00001, dy: -0.0004, dz: -0.00001, distance: -0.00001, ..known(7) };
+    let items = pose_comparison_items(ROOT, &[c], &STYLE);
+    assert_eq!(
+        text(item(&items, "scene/pose_comparisons/7/summary")),
+        "dx: 0.000 m\ndy: 0.000 m\ndz: 0.000 m\ndistance: 0.000 m"
+    );
+    let (_, labels, _) = strips3d(item(&items, "scene/pose_comparisons/7/offset"));
+    assert_eq!(labels, &["0.000 m".to_string()]);
+}
+
+#[test]
+fn huge_quaternion_components_do_not_overflow() {
+    let mut c = known(7);
+    c.actual.orientation = [0.0, 0.0, 1e200, 1e200];
+    let items = pose_comparison_items(ROOT, &[c], &STYLE);
+    let (_, vectors, _, _) = arrows3d(item(&items, "scene/pose_comparisons/7/actual"));
+    assert_vec3_eq(vectors, &[[0.0, L, 0.0], [-L, 0.0, 0.0], [0.0, 0.0, L]]);
+}

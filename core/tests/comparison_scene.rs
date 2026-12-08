@@ -136,10 +136,9 @@ fn centroid_none_yields_only_summary() {
 }
 
 #[test]
-fn no_metrics_yields_empty_summary() {
-    let items = comparison_items(ROOT, &[comparison(3, 4, None, None, None)]);
-    assert_eq!(paths(&items), vec!["camera/image/comparisons/3-4/summary"]);
-    assert_eq!(text(&items[0]), "");
+fn no_metrics_yields_no_items() {
+    // Cycle 8 rule 4: all three metrics None -> no summary item (no empty TextDocument).
+    assert!(comparison_items(ROOT, &[comparison(3, 4, None, None, None)]).is_empty());
 }
 
 #[test]
@@ -173,11 +172,51 @@ fn multiple_comparisons_follow_input_order() {
 
 #[test]
 fn root_is_chosen_by_caller() {
-    let items = comparison_items("cmp", &[comparison(1, 2, None, None, None)]);
+    let items = comparison_items("cmp", &[comparison(1, 2, None, None, Some(1))]);
     assert_eq!(paths(&items), vec!["cmp/comparisons/1-2/summary"]);
 }
 
 #[test]
 fn empty_slice_yields_empty_vec() {
     assert!(comparison_items(ROOT, &[]).is_empty());
+}
+
+// --- Cycle 8 robustness rules [暫定] ---
+
+#[test]
+fn all_none_comparison_is_skipped_between_others() {
+    let items = comparison_items(
+        ROOT,
+        &[comparison(1, 2, None, None, Some(1)), comparison(3, 4, None, None, None), comparison(5, 6, None, Some(1.0), None)],
+    );
+    assert_eq!(paths(&items), vec!["camera/image/comparisons/1-2/summary", "camera/image/comparisons/5-6/summary"]);
+}
+
+#[test]
+fn non_finite_centroid_point_omits_centroids_and_link_but_keeps_summary() {
+    let cases = [
+        CentroidDelta { a: Point2 { x: f64::NAN, y: 20.0 }, ..centroid_3_4_5() },
+        CentroidDelta { b: Point2 { x: 13.0, y: f64::INFINITY }, ..centroid_3_4_5() },
+        // f64 -> f32 overflow counts as non-finite.
+        CentroidDelta { b: Point2 { x: 1e300, y: 16.0 }, ..centroid_3_4_5() },
+    ];
+    for c in cases {
+        let items = comparison_items(ROOT, &[comparison(1, 2, Some(c.clone()), None, None)]);
+        assert_eq!(paths(&items), vec!["camera/image/comparisons/1-2/summary"], "centroid {c:?}");
+        assert_eq!(text(&items[0]), "dx: 3.0 px\ndy: -4.0 px\ndistance: 5.0 px");
+    }
+}
+
+#[test]
+fn values_rounding_to_zero_print_without_minus_sign() {
+    let c = CentroidDelta { dx: -0.00001, dy: -0.04, distance: 0.0, ..centroid_3_4_5() };
+    let items = comparison_items(ROOT, &[comparison(1, 2, Some(c), Some(-0.00001), None)]);
+    assert_eq!(
+        text(item(&items, "camera/image/comparisons/1-2/summary")),
+        "dx: 0.0 px\ndy: 0.0 px\ndistance: 0.0 px\nboundary_distance: 0.0 px"
+    );
+    let c = CentroidDelta { distance: -0.00001, ..centroid_3_4_5() };
+    let items = comparison_items(ROOT, &[comparison(1, 2, Some(c), None, None)]);
+    let (_, labels) = strips(item(&items, "camera/image/comparisons/1-2/link"));
+    assert_eq!(labels, &["0.0 px".to_string()]);
 }

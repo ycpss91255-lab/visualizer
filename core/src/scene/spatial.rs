@@ -28,7 +28,7 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
         .collect();
     if !points.is_empty() {
         items.push(LogItem::new(
-            paths::child(&base, "points"),
+            paths::child(&base, paths::POINTS),
             Primitive::Points3D {
                 positions: points,
                 labels: vec![],
@@ -41,7 +41,7 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
         return items;
     };
     items.push(LogItem::new(
-        paths::child(&base, "center"),
+        paths::child(&base, paths::CENTER),
         Primitive::Points3D {
             positions: vec![center],
             labels: vec![id_text(obj.id)],
@@ -89,7 +89,7 @@ fn plane_items(
     ];
     vec![
         LogItem::new(
-            paths::child(base, "plane/outline"),
+            paths::child(base, paths::PLANE_OUTLINE),
             Primitive::LineStrips3D {
                 strips: vec![outline],
                 labels: vec![],
@@ -97,7 +97,7 @@ fn plane_items(
             },
         ),
         LogItem::new(
-            paths::child(base, "plane/normal"),
+            paths::child(base, paths::PLANE_NORMAL),
             Primitive::Arrows3D {
                 origins: vec![vec3::to_f32(c)],
                 vectors: vec![vec3::to_f32(vec3::scale(n, f64::from(style.axis_length)))],
@@ -131,7 +131,7 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
         .filter_map(|pose| {
             let primitive = pose_axes(pose, style, AXIS_COLORS)?;
             Some(LogItem::new(
-                paths::child(&paths::object(root, pose.id), "pose"),
+                paths::child(&paths::object(root, pose.id), paths::POSE),
                 primitive,
             ))
         })
@@ -172,17 +172,17 @@ fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3
     let base = paths::pose_comparison(root, cmp.id);
     let mut items = Vec::with_capacity(4);
     if let Some(primitive) = pose_axes(&cmp.target, style, TARGET_AXIS_COLORS) {
-        items.push(LogItem::new(paths::child(&base, "target"), primitive));
+        items.push(LogItem::new(paths::child(&base, paths::TARGET), primitive));
     }
     if let Some(primitive) = pose_axes(&cmp.actual, style, AXIS_COLORS) {
-        items.push(LogItem::new(paths::child(&base, "actual"), primitive));
+        items.push(LogItem::new(paths::child(&base, paths::ACTUAL), primitive));
     }
     if let (Some(target), Some(actual)) = (
         vec3::to_finite_f32(cmp.target.position),
         vec3::to_finite_f32(cmp.actual.position),
     ) {
         items.push(LogItem::new(
-            paths::child(&base, "offset"),
+            paths::child(&base, paths::OFFSET),
             Primitive::LineStrips3D {
                 strips: vec![vec![target, actual]],
                 labels: vec![metres_text(cmp.distance)],
@@ -198,7 +198,7 @@ fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3
         metres_text(cmp.distance)
     );
     items.push(LogItem::new(
-        paths::child(&base, "summary"),
+        paths::child(&base, paths::SUMMARY),
         Primitive::TextDocument { text: summary },
     ));
     items

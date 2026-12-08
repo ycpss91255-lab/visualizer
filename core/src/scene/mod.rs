@@ -6,7 +6,7 @@
 
 mod comparison;
 mod image;
-mod paths;
+pub(crate) mod paths;
 mod spatial;
 
 pub use comparison::comparison_items;

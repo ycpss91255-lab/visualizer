@@ -4,6 +4,7 @@ mod input;
 pub mod rerun_log;
 pub mod scene;
 pub mod serve;
+pub mod show;
 pub mod style;
 pub mod timeline;
 mod vec3;

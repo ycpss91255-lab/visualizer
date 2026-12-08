@@ -1,23 +1,79 @@
-//! Entity path layout [暫定]: every path the scene layer emits is built here, so it changes in one place.
-//! `root` is always chosen by the caller.
+//! Entity path layout [暫定]: every path the scene layer emits is built here, and `kind_of_path`
+//! parses them back here, so the layout changes in one place. `root` is always chosen by the caller.
+
+use crate::show::ItemKind;
+
+// Group segments (after `root`).
+const INSTANCES: &str = "instances";
+const COMPARISONS: &str = "comparisons";
+const OBJECTS: &str = "objects";
+const POSE_COMPARISONS: &str = "pose_comparisons";
+
+// Leaves (after a group's `{id}` segment).
+pub const MASK: &str = "mask";
+pub const BBOX: &str = "bbox";
+pub const CENTROIDS: &str = "centroids";
+pub const LINK: &str = "link";
+pub const SUMMARY: &str = "summary";
+pub const POINTS: &str = "points";
+pub const CENTER: &str = "center";
+pub const PLANE_OUTLINE: &str = "plane/outline";
+pub const PLANE_NORMAL: &str = "plane/normal";
+pub const POSE: &str = "pose";
+pub const TARGET: &str = "target";
+pub const ACTUAL: &str = "actual";
+pub const OFFSET: &str = "offset";
 
 pub fn instance(root: &str, id: u32) -> String {
-    format!("{root}/instances/{id}")
+    format!("{root}/{INSTANCES}/{id}")
 }
 
 pub fn comparison(root: &str, a_id: u32, b_id: u32) -> String {
-    format!("{root}/comparisons/{a_id}-{b_id}")
+    format!("{root}/{COMPARISONS}/{a_id}-{b_id}")
 }
 
 pub fn object(root: &str, id: u32) -> String {
-    format!("{root}/objects/{id}")
+    format!("{root}/{OBJECTS}/{id}")
 }
 
 pub fn pose_comparison(root: &str, id: u32) -> String {
-    format!("{root}/pose_comparisons/{id}")
+    format!("{root}/{POSE_COMPARISONS}/{id}")
 }
 
-/// `{base}/{leaf}`, e.g. `child(base, "mask")`, `child(base, "plane/outline")`.
+/// `{base}/{leaf}`, e.g. `child(base, MASK)`, `child(base, PLANE_OUTLINE)`.
 pub fn child(base: &str, leaf: &str) -> String {
     format!("{base}/{leaf}")
+}
+
+/// Kind of an item from its path, by the layout above (read from the end, so any `root` works).
+/// Paths this module does not build → `None`. The image item sits at `root` itself and has no
+/// recognisable path; the caller classifies it by its primitive.
+pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
+    let is_id = |s: &str| s.parse::<u32>().is_ok();
+    let is_pair = |s: &str| s.split_once('-').is_some_and(|(a, b)| is_id(a) && is_id(b));
+    let segments: Vec<&str> = path.split('/').collect();
+    // Try leaves of one and of two segments (`plane/outline`).
+    for leaf_len in [0, 1, 2] {
+        let Some(split) = segments.len().checked_sub(leaf_len + 2) else {
+            continue;
+        };
+        let (group, id) = (segments[split], segments[split + 1]);
+        let leaf = segments[split + 2..].join("/");
+        let kind = match (group, leaf.as_str()) {
+            (INSTANCES, "") if is_id(id) => ItemKind::Mask, // annotation context of the mask
+            (INSTANCES, MASK) if is_id(id) => ItemKind::Mask,
+            (INSTANCES, BBOX) if is_id(id) => ItemKind::Box,
+            (COMPARISONS, CENTROIDS | LINK | SUMMARY) if is_pair(id) => ItemKind::MaskComparison,
+            (OBJECTS, POINTS) if is_id(id) => ItemKind::PointCloud,
+            (OBJECTS, CENTER) if is_id(id) => ItemKind::Center,
+            (OBJECTS, PLANE_OUTLINE | PLANE_NORMAL) if is_id(id) => ItemKind::Plane,
+            (OBJECTS, POSE) if is_id(id) => ItemKind::Pose,
+            (POSE_COMPARISONS, TARGET | ACTUAL | OFFSET | SUMMARY) if is_id(id) => {
+                ItemKind::PoseComparison
+            }
+            _ => continue,
+        };
+        return Some(kind);
+    }
+    None
 }

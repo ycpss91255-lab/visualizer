@@ -22,7 +22,7 @@ fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
         .and_then(|c| Some((c, point(&c.a)?, point(&c.b)?)))
     {
         items.push(LogItem::new(
-            paths::child(&base, "centroids"),
+            paths::child(&base, paths::CENTROIDS),
             Primitive::Points2D {
                 positions: vec![a, b],
                 labels: comparison_point_labels(cmp.a_id, cmp.b_id).to_vec(),
@@ -30,7 +30,7 @@ fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
             },
         ));
         items.push(LogItem::new(
-            paths::child(&base, "link"),
+            paths::child(&base, paths::LINK),
             Primitive::LineStrips2D {
                 strips: vec![vec![a, b]],
                 labels: vec![px_text(c.distance)],
@@ -41,7 +41,7 @@ fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
     let summary = summary_text(cmp);
     if !summary.is_empty() {
         items.push(LogItem::new(
-            paths::child(&base, "summary"),
+            paths::child(&base, paths::SUMMARY),
             Primitive::TextDocument { text: summary },
         ));
     }

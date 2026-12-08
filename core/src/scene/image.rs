@@ -45,14 +45,14 @@ fn instance_items(root: &str, inst: &Instance) -> Vec<LogItem> {
             },
         ));
         items.push(LogItem::new(
-            paths::child(&base, "mask"),
+            paths::child(&base, paths::MASK),
             segmentation_image(mask),
         ));
     }
     // Zero-area bbox (an empty mask has an all-zero bbox): nothing to draw.
     if inst.bbox.w != 0 && inst.bbox.h != 0 {
         items.push(LogItem::new(
-            paths::child(&base, "bbox"),
+            paths::child(&base, paths::BBOX),
             boxes_2d(&inst.bbox, label, color),
         ));
     }

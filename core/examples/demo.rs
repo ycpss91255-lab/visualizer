@@ -3,8 +3,10 @@
 //! Configuration comes only from the environment (no defaults in code; `just serve` sets them):
 //! `VIZ_BIND_IP`, `VIZ_PUBLIC_HOST`, `VIZ_WEB_PORT`, `VIZ_GRPC_PORT`, `VIZ_MEMORY_LIMIT`,
 //! `VIZ_TIMELINE` (sequence timeline on which each request's outputs share one time point).
-//! Stop with Ctrl+C.
+//! Optional: `VIZ_RECORD_PATH` — when set and non-empty, everything is also recorded to this `.rrd`
+//! file (its directory must exist). Stop with Ctrl+C.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -13,7 +15,7 @@ use visualizer_core::scene::{
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
     segmentation_items, LogItem,
 };
-use visualizer_core::serve::{start, viewer_url, ServeConfig};
+use visualizer_core::serve::{start_with_recording, viewer_url, RecordConfig, ServeConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::timeline::RequestTimeline;
 use visualizer_core::{
@@ -70,7 +72,13 @@ fn main() -> ExitCode {
         }
     };
     let mut timeline = RequestTimeline::new(TIMELINE_CAPACITY).expect("demo capacity is > 0");
-    let server = match start("visualizer_demo", &cfg) {
+    // Optional by design: unset or empty means "do not record".
+    let record_path = std::env::var("VIZ_RECORD_PATH").unwrap_or_default();
+    let record = RecordConfig {
+        enabled: !record_path.is_empty(),
+        path: PathBuf::from(&record_path),
+    };
+    let server = match start_with_recording("visualizer_demo", &cfg, &record) {
         Ok(server) => server,
         Err(err) => {
             eprintln!("demo: {err}");
@@ -78,6 +86,9 @@ fn main() -> ExitCode {
         }
     };
     println!("viewer_url: {}", viewer_url(&cfg));
+    if record.enabled {
+        println!("recording to {}", record.path.display());
+    }
     println!("logging synthetic data every second; Ctrl+C to stop");
 
     for tick in 0i64.. {
@@ -87,6 +98,11 @@ fn main() -> ExitCode {
         if let Err(err) = log_items_at(server.recording(), &timeline_name, index, &items) {
             eprintln!("demo: {err}");
             return ExitCode::FAILURE;
+        }
+        // Ctrl+C ends the process without running destructors, so flush every tick to keep the
+        // recording complete up to the last request.
+        if let Err(err) = server.recording().flush_blocking() {
+            eprintln!("demo: flush failed: {err}");
         }
         std::thread::sleep(Duration::from_secs(1));
     }

@@ -4,7 +4,10 @@
 use std::any::Any;
 use std::fmt;
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 
+use rerun::grpc_server::GrpcServerSink;
+use rerun::sink::FileSink;
 use rerun::web_viewer::WebViewerConfig;
 use rerun::{
     ApplicationId, MemoryLimit, RecordingStream, RecordingStreamBuilder, RecordingStreamError,
@@ -67,6 +70,8 @@ pub enum ServeError {
     WebViewer(String),
     /// Creating the gRPC recording stream failed.
     Grpc(RecordingStreamError),
+    /// The `.rrd` recording file could not be created (e.g. its directory does not exist).
+    Record { path: PathBuf, reason: String },
 }
 
 impl fmt::Display for ServeError {
@@ -81,6 +86,9 @@ impl fmt::Display for ServeError {
             }
             ServeError::WebViewer(reason) => write!(f, "cannot start web viewer: {reason}"),
             ServeError::Grpc(source) => write!(f, "cannot start gRPC server: {source}"),
+            ServeError::Record { path, reason } => {
+                write!(f, "cannot record to {}: {reason}", path.display())
+            }
         }
     }
 }
@@ -90,9 +98,10 @@ impl std::error::Error for ServeError {
         match self {
             ServeError::GrpcPort { source, .. } => Some(source),
             ServeError::Grpc(source) => Some(source),
-            ServeError::AppId(_) | ServeError::MemoryLimit { .. } | ServeError::WebViewer(_) => {
-                None
-            }
+            ServeError::AppId(_)
+            | ServeError::MemoryLimit { .. }
+            | ServeError::WebViewer(_)
+            | ServeError::Record { .. } => None,
         }
     }
 }
@@ -111,8 +120,34 @@ impl Server {
     }
 }
 
+/// Whether and where to record everything logged to an `.rrd` file. No `Default` (D50).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordConfig {
+    pub enabled: bool,
+    /// Output file; its parent directory must already exist.
+    pub path: PathBuf,
+}
+
 /// Starts the web viewer and the gRPC data server.
 pub fn start(app_id: &str, cfg: &ServeConfig) -> Result<Server, ServeError> {
+    start_inner(app_id, cfg, None)
+}
+
+/// Like `start`; when `record.enabled`, the same recording stream also writes to `record.path`
+/// (gRPC and file at once). Dropping the `Server` flushes and closes the file.
+pub fn start_with_recording(
+    app_id: &str,
+    cfg: &ServeConfig,
+    record: &RecordConfig,
+) -> Result<Server, ServeError> {
+    start_inner(app_id, cfg, record.enabled.then_some(record.path.as_path()))
+}
+
+fn start_inner(
+    app_id: &str,
+    cfg: &ServeConfig,
+    record_path: Option<&Path>,
+) -> Result<Server, ServeError> {
     let app_id = ApplicationId::try_new(app_id).map_err(|e| ServeError::AppId(e.to_string()))?;
     let memory_limit =
         MemoryLimit::parse(&cfg.memory_limit).map_err(|e| ServeError::MemoryLimit {
@@ -146,9 +181,21 @@ pub fn start(app_id: &str, cfg: &ServeConfig) -> Result<Server, ServeError> {
         cors_allowed_origins: vec![format!("http://{}:{}", cfg.public_host, cfg.web_port)],
         ..ServerOptions::default()
     };
-    let recording = RecordingStreamBuilder::new(app_id)
-        .serve_grpc_opts(cfg.bind_ip.clone(), cfg.grpc_port, server_options)
-        .map_err(ServeError::Grpc)?;
+    let builder = RecordingStreamBuilder::new(app_id);
+    let recording = match record_path {
+        None => builder.serve_grpc_opts(cfg.bind_ip.clone(), cfg.grpc_port, server_options),
+        Some(path) => {
+            // File first: a bad path fails before the gRPC server starts.
+            let file = FileSink::new(path).map_err(|e| ServeError::Record {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            })?;
+            let grpc = GrpcServerSink::new(&cfg.bind_ip, cfg.grpc_port, server_options)
+                .map_err(|e| ServeError::Grpc(e.into()))?;
+            builder.set_sinks((grpc, file))
+        }
+    }
+    .map_err(ServeError::Grpc)?;
 
     Ok(Server {
         recording,

@@ -20,9 +20,12 @@ grpc_port := "9876"
 memory_limit := "25%"
 # Sequence timeline on which all outputs of one request share one time point.
 timeline := "request"
+# Optional .rrd recording: a path INSIDE the container (workspace is mounted at /ws), e.g.
+# `RECORD_PATH=/ws/recordings/demo.rrd just serve`; its directory must exist. Empty = no recording.
+record_path := env("RECORD_PATH", "")
 # Host/IP the browser uses; defaults to the host's first IP (`hostname -I`).
 public_host := env("PUBLIC_HOST", `hostname -I | awk '{print $1}'`)
 
 # Run the Rerun web viewer demo in Docker (synthetic data, 1 Hz). Open the printed viewer_url; Ctrl+C to stop.
 serve: build-image
-    docker run -it --rm --init --name visualizer-serve -u `id -u`:`id -g` -v {{justfile_directory()}}:/ws -w /ws -e CARGO_HOME=/ws/.cargo-home -e CARGO_TARGET_DIR=/ws/target -p {{web_port}}:{{web_port}} -p {{grpc_port}}:{{grpc_port}} -e VIZ_BIND_IP=0.0.0.0 -e VIZ_PUBLIC_HOST={{public_host}} -e VIZ_WEB_PORT={{web_port}} -e VIZ_GRPC_PORT={{grpc_port}} -e VIZ_MEMORY_LIMIT={{memory_limit}} -e VIZ_TIMELINE={{timeline}} {{image}} cargo run --example demo
+    docker run -it --rm --init --name visualizer-serve -u `id -u`:`id -g` -v {{justfile_directory()}}:/ws -w /ws -e CARGO_HOME=/ws/.cargo-home -e CARGO_TARGET_DIR=/ws/target -p {{web_port}}:{{web_port}} -p {{grpc_port}}:{{grpc_port}} -e VIZ_BIND_IP=0.0.0.0 -e VIZ_PUBLIC_HOST={{public_host}} -e VIZ_WEB_PORT={{web_port}} -e VIZ_GRPC_PORT={{grpc_port}} -e VIZ_MEMORY_LIMIT={{memory_limit}} -e VIZ_TIMELINE={{timeline}} -e VIZ_RECORD_PATH={{record_path}} {{image}} cargo run --example demo

@@ -22,12 +22,12 @@ pub fn instance_color(id: u32) -> Rgba {
     PALETTE[(id % PALETTE.len() as u32) as usize]
 }
 
-/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; NaN confidence → `"?"`.
+/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; non-finite confidence (NaN, ±inf) → `"?"`; finite values unclamped.
 pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
     let name = if label.is_empty() { format!("#{id}") } else { label.to_string() };
-    if confidence.is_nan() {
-        format!("{name} ?")
-    } else {
+    if confidence.is_finite() {
         format!("{name} {confidence:.2}")
+    } else {
+        format!("{name} ?")
     }
 }

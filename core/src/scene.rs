@@ -76,7 +76,7 @@ pub fn frame_items(root: &str, frame: &Frame) -> Vec<LogItem> {
     }]
 }
 
-/// Per instance, in input order: annotation context + mask (only if a mask is present), then bbox.
+/// Per instance, in input order: annotation context + mask (only if a mask is present), then bbox (only if its area is nonzero).
 pub fn segmentation_items(root: &str, seg: &Segmentation) -> Vec<LogItem> {
     seg.instances.iter().flat_map(|inst| instance_items(root, inst)).collect()
 }
@@ -97,7 +97,10 @@ fn instance_items(root: &str, inst: &Instance) -> Vec<LogItem> {
         });
         items.push(LogItem { path: mask_path(&base), primitive: segmentation_image(mask) });
     }
-    items.push(LogItem { path: bbox_path(&base), primitive: boxes_2d(&inst.bbox, label, color) });
+    // Zero-area bbox (an empty mask has an all-zero bbox): nothing to draw.
+    if inst.bbox.w != 0 && inst.bbox.h != 0 {
+        items.push(LogItem { path: bbox_path(&base), primitive: boxes_2d(&inst.bbox, label, color) });
+    }
     items
 }
 

@@ -40,6 +40,15 @@ pub fn log_items(rec: &RecordingStream, items: &[LogItem]) -> Result<(), LogErro
     Ok(())
 }
 
+/// Appends the shared `labels` / `colors` fields to an archetype builder, identically for every variant
+/// that has them (empty vectors are passed through as empty batches).
+macro_rules! with_labels_and_colors {
+    ($archetype:expr, $labels:expr, $colors:expr) => {
+        $archetype.with_labels($labels.iter().map(String::as_str)).with_colors($colors.iter().copied())
+    };
+}
+
+/// One `rec.log` call per item; every field of the `Primitive` is sent.
 fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStreamError> {
     let path = item.path.as_str();
     match &item.primitive {
@@ -63,43 +72,34 @@ fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStream
             path,
             &AnnotationContext::new([ClassDescription::from((*class_id, label.as_str(), (*color).into()))]),
         ),
+        Primitive::TextDocument { text } => rec.log(path, &TextDocument::new(text.as_str())),
         Primitive::Boxes2D { mins, sizes, labels, colors } => rec.log(
             path,
-            &Boxes2D::from_mins_and_sizes(mins.iter().copied(), sizes.iter().copied())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
+            &with_labels_and_colors!(
+                Boxes2D::from_mins_and_sizes(mins.iter().copied(), sizes.iter().copied()),
+                labels,
+                colors
+            ),
         ),
-        Primitive::Points2D { positions, labels, colors } => rec.log(
-            path,
-            &Points2D::new(positions.iter().copied())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
-        ),
-        Primitive::LineStrips2D { strips, labels, colors } => rec.log(
-            path,
-            &LineStrips2D::new(strips.iter().cloned())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
-        ),
-        Primitive::TextDocument { text } => rec.log(path, &TextDocument::new(text.as_str())),
-        Primitive::Points3D { positions, labels, colors } => rec.log(
-            path,
-            &Points3D::new(positions.iter().copied())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
-        ),
-        Primitive::LineStrips3D { strips, labels, colors } => rec.log(
-            path,
-            &LineStrips3D::new(strips.iter().cloned())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
-        ),
+        Primitive::Points2D { positions, labels, colors } => {
+            rec.log(path, &with_labels_and_colors!(Points2D::new(positions.iter().copied()), labels, colors))
+        }
+        Primitive::LineStrips2D { strips, labels, colors } => {
+            rec.log(path, &with_labels_and_colors!(LineStrips2D::new(strips.iter().cloned()), labels, colors))
+        }
+        Primitive::Points3D { positions, labels, colors } => {
+            rec.log(path, &with_labels_and_colors!(Points3D::new(positions.iter().copied()), labels, colors))
+        }
+        Primitive::LineStrips3D { strips, labels, colors } => {
+            rec.log(path, &with_labels_and_colors!(LineStrips3D::new(strips.iter().cloned()), labels, colors))
+        }
         Primitive::Arrows3D { origins, vectors, labels, colors } => rec.log(
             path,
-            &Arrows3D::from_vectors(vectors.iter().copied())
-                .with_origins(origins.iter().copied())
-                .with_labels(labels.iter().map(String::as_str))
-                .with_colors(colors.iter().copied()),
+            &with_labels_and_colors!(
+                Arrows3D::from_vectors(vectors.iter().copied()).with_origins(origins.iter().copied()),
+                labels,
+                colors
+            ),
         ),
     }
 }

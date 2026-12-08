@@ -1,0 +1,135 @@
+//! 3D inputs (camera optical frame, metres): `ObjectGeometry`, `ObjectPose`, `PoseComparison`.
+
+use super::{paths, LogItem, Primitive, Rgba};
+use crate::style::{
+    id_text, instance_color, metres_text, Style3D, AXIS_COLORS, AXIS_LABELS, POSE_OFFSET_COLOR, TARGET_AXIS_COLORS,
+};
+use crate::vec3::{self, Vec3};
+use crate::{ObjectGeometry, ObjectPose, Plane, PoseComparison};
+
+/// Per object, in input order: points (if any), center, plane outline + normal (if the plane is valid).
+pub fn geometry_items(root: &str, objects: &[ObjectGeometry], style: &Style3D) -> Vec<LogItem> {
+    objects.iter().flat_map(|obj| object_geometry_items(root, obj, style)).collect()
+}
+
+fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> Vec<LogItem> {
+    let base = paths::object(root, obj.id);
+    let color = instance_color(obj.id);
+    let mut items = Vec::with_capacity(4);
+    if !obj.points.is_empty() {
+        items.push(LogItem::new(
+            paths::child(&base, "points"),
+            Primitive::Points3D { positions: obj.points.clone(), labels: vec![], colors: vec![color] },
+        ));
+    }
+    items.push(LogItem::new(
+        paths::child(&base, "center"),
+        Primitive::Points3D {
+            positions: vec![vec3::to_f32(obj.center)],
+            labels: vec![id_text(obj.id)],
+            colors: vec![color],
+        },
+    ));
+    if let Some(plane) = &obj.plane {
+        items.extend(plane_items(&base, plane, obj.center, color, style));
+    }
+    items
+}
+
+/// Square patch outline centred on `center` projected onto the plane, plus the normal arrow.
+/// Degenerate plane (zero / non-finite normal) → no items.
+fn plane_items(base: &str, plane: &Plane, center: Vec3, color: Rgba, style: &Style3D) -> Vec<LogItem> {
+    let Some((n, len)) = vec3::normalize_with_norm(plane.normal) else {
+        return vec![];
+    };
+    let d = plane.d / len;
+    let c = vec3::sub(center, vec3::scale(n, vec3::dot(n, center) + d));
+    let (u, v) = plane_basis(n);
+    let h = f64::from(style.plane_half_size);
+    // c + h·(su·u + sv·v)
+    let corner = |su: f64, sv: f64| vec3::to_f32(vec3::add(c, vec3::scale(vec3::add(vec3::scale(u, su), vec3::scale(v, sv)), h)));
+    let outline = vec![corner(1.0, 1.0), corner(-1.0, 1.0), corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0)];
+    vec![
+        LogItem::new(
+            paths::child(base, "plane/outline"),
+            Primitive::LineStrips3D { strips: vec![outline], labels: vec![], colors: vec![color] },
+        ),
+        LogItem::new(
+            paths::child(base, "plane/normal"),
+            Primitive::Arrows3D {
+                origins: vec![vec3::to_f32(c)],
+                vectors: vec![vec3::to_f32(vec3::scale(n, f64::from(style.axis_length)))],
+                labels: vec![],
+                colors: vec![color],
+            },
+        ),
+    ]
+}
+
+/// Orthonormal in-plane basis `(u, v)` for unit normal `n`: u = normalize(n × X̂),
+/// or n × Ŷ when n is within ~25° of X̂ (|n·X̂| > 0.9), so the cross product never degenerates.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    const X_HAT: Vec3 = [1.0, 0.0, 0.0];
+    const Y_HAT: Vec3 = [0.0, 1.0, 0.0];
+    let helper = if vec3::dot(n, X_HAT).abs() > 0.9 { Y_HAT } else { X_HAT };
+    // |n × helper| ≥ sqrt(1 − 0.9²) > 0 for unit n, so normalisation cannot fail.
+    let u = vec3::normalize(vec3::cross(n, helper)).expect("n × helper is nonzero for a unit normal");
+    (u, vec3::cross(n, u))
+}
+
+/// Per pose, in input order: x/y/z axes as one `Arrows3D`; zero / non-finite quaternion → skipped.
+pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogItem> {
+    poses
+        .iter()
+        .filter_map(|pose| {
+            let primitive = pose_axes(pose, style, AXIS_COLORS)?;
+            Some(LogItem::new(paths::child(&paths::object(root, pose.id), "pose"), primitive))
+        })
+        .collect()
+}
+
+/// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite quaternion.
+fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
+    let axes = vec3::quat_axes(pose.orientation)?;
+    let length = f64::from(style.axis_length);
+    Some(Primitive::Arrows3D {
+        origins: vec![vec3::to_f32(pose.position); 3],
+        vectors: axes.iter().map(|&a| vec3::to_f32(vec3::scale(a, length))).collect(),
+        labels: AXIS_LABELS.map(String::from).to_vec(),
+        colors: colors.to_vec(),
+    })
+}
+
+/// Per comparison, in input order: target axes, actual axes (each omitted if its quaternion is invalid),
+/// offset line, summary.
+pub fn pose_comparison_items(root: &str, comparisons: &[PoseComparison], style: &Style3D) -> Vec<LogItem> {
+    comparisons.iter().flat_map(|cmp| single_pose_comparison_items(root, cmp, style)).collect()
+}
+
+fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3D) -> Vec<LogItem> {
+    let base = paths::pose_comparison(root, cmp.id);
+    let mut items = Vec::with_capacity(4);
+    if let Some(primitive) = pose_axes(&cmp.target, style, TARGET_AXIS_COLORS) {
+        items.push(LogItem::new(paths::child(&base, "target"), primitive));
+    }
+    if let Some(primitive) = pose_axes(&cmp.actual, style, AXIS_COLORS) {
+        items.push(LogItem::new(paths::child(&base, "actual"), primitive));
+    }
+    items.push(LogItem::new(
+        paths::child(&base, "offset"),
+        Primitive::LineStrips3D {
+            strips: vec![vec![vec3::to_f32(cmp.target.position), vec3::to_f32(cmp.actual.position)]],
+            labels: vec![metres_text(cmp.distance)],
+            colors: vec![POSE_OFFSET_COLOR],
+        },
+    ));
+    let summary = format!(
+        "dx: {}\ndy: {}\ndz: {}\ndistance: {}",
+        metres_text(cmp.dx),
+        metres_text(cmp.dy),
+        metres_text(cmp.dz),
+        metres_text(cmp.distance)
+    );
+    items.push(LogItem::new(paths::child(&base, "summary"), Primitive::TextDocument { text: summary }));
+    items
+}

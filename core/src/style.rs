@@ -1,6 +1,9 @@
-//! Display style [暫定]: instance colours and label text. Kept in one place so it is easy to change.
+//! Display style [暫定]: colours, label and number formatting, 3D sizes.
+//! Kept in one place so it is easy to change.
 
 use crate::scene::Rgba;
+
+// ---- Colours ----
 
 /// Fixed palette (opaque); instance colour = `PALETTE[id % len]`.
 pub const PALETTE: [Rgba; 10] = [
@@ -16,20 +19,10 @@ pub const PALETTE: [Rgba; 10] = [
     [0, 128, 128, 255],
 ];
 
-/// Deterministic colour for an instance id: same id, same colour across frames.
+/// Deterministic colour for an instance / object id: same id, same colour across frames and inputs.
 pub fn instance_color(id: u32) -> Rgba {
     // Reduce in u32 first so the index never depends on usize width.
     PALETTE[(id % PALETTE.len() as u32) as usize]
-}
-
-/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; non-finite confidence (NaN, ±inf) → `"?"`; finite values unclamped.
-pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
-    let name = if label.is_empty() { format!("#{id}") } else { label.to_string() };
-    if confidence.is_finite() {
-        format!("{name} {confidence:.2}")
-    } else {
-        format!("{name} ?")
-    }
 }
 
 /// Colour of mask A's centroid in a comparison.
@@ -37,9 +30,42 @@ pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
 /// Colour of mask B's centroid in a comparison.
 pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
 
-/// `{value:.1}`, or `?` when non-finite.
-pub fn metric_text(value: f64) -> String {
-    fixed_text(value, 1)
+/// Pose axis colours x, y, z.
+pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+/// Target pose axis colours x, y, z (half transparent).
+pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
+/// Colour of the target → actual offset line.
+pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];
+
+// ---- Text ----
+
+/// Pose axis labels, in the order of `AXIS_COLORS`.
+pub const AXIS_LABELS: [&str; 3] = ["x", "y", "z"];
+
+/// `"#{id}"`: name shown for an object / unlabeled instance.
+pub fn id_text(id: u32) -> String {
+    format!("#{id}")
+}
+
+/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; non-finite confidence (NaN, ±inf) → `"?"`; finite values unclamped.
+pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
+    let name = if label.is_empty() { id_text(id) } else { label.to_string() };
+    format!("{name} {}", fixed_text(f64::from(confidence), 2))
+}
+
+/// Centroid labels of a mask comparison: `["A #{a_id}", "B #{b_id}"]`.
+pub fn comparison_point_labels(a_id: u32, b_id: u32) -> [String; 2] {
+    [format!("A {}", id_text(a_id)), format!("B {}", id_text(b_id))]
+}
+
+/// Pixel distance: `"{value:.1} px"`, `"? px"` when non-finite.
+pub fn px_text(value: f64) -> String {
+    format!("{} px", fixed_text(value, 1))
+}
+
+/// Metric distance: `"{value:.3} m"`, `"? m"` when non-finite.
+pub fn metres_text(value: f64) -> String {
+    format!("{} m", fixed_text(value, 3))
 }
 
 /// `value` with `decimals` decimals, or `?` when non-finite.
@@ -51,6 +77,8 @@ pub fn fixed_text(value: f64, decimals: usize) -> String {
     }
 }
 
+// ---- 3D sizes ----
+
 /// 3D display sizes (metres). No `Default`: values come from parameters (README documents defaults).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Style3D {
@@ -59,11 +87,3 @@ pub struct Style3D {
     /// Length of pose axes and of the plane normal arrow.
     pub axis_length: f32,
 }
-
-/// Pose axis colours x, y, z.
-pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
-
-/// Target pose axis colours x, y, z (half transparent).
-pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
-/// Colour of the target → actual offset line.
-pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];

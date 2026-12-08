@@ -28,10 +28,21 @@ pub fn norm(a: Vec3) -> f64 {
 
 /// Unit vector, or `None` when `a` is zero or non-finite.
 pub fn normalize(a: Vec3) -> Option<Vec3> {
-    let n = norm(a);
-    (n.is_finite() && n > 0.0).then(|| scale(a, 1.0 / n))
+    normalize_with_norm(a).map(|(unit, _)| unit)
 }
 
+/// `(unit vector, |a|)`, or `None` when `a` is zero or non-finite.
+pub fn normalize_with_norm(a: Vec3) -> Option<(Vec3, f64)> {
+    let n = norm(a);
+    is_usable_norm(n).then(|| (scale(a, 1.0 / n), n))
+}
+
+/// A norm we can divide by: finite and nonzero.
+fn is_usable_norm(n: f64) -> bool {
+    n.is_finite() && n > 0.0
+}
+
+/// Narrowing cast; values beyond f32 range become ±inf.
 pub fn to_f32(a: Vec3) -> [f32; 3] {
     [a[0] as f32, a[1] as f32, a[2] as f32]
 }
@@ -40,7 +51,7 @@ pub fn to_f32(a: Vec3) -> [f32; 3] {
 /// `None` when the quaternion is zero or non-finite.
 pub fn quat_axes(q: [f64; 4]) -> Option<[Vec3; 3]> {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-    if !(n.is_finite() && n > 0.0) {
+    if !is_usable_norm(n) {
         return None;
     }
     let [x, y, z, w] = q.map(|c| c / n);

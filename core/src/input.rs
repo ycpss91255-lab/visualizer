@@ -184,3 +184,27 @@ pub struct MaskComparison {
     pub boundary_distance: Option<f64>,
     pub non_overlap_pixels: Option<u64>,
 }
+
+/// Plane `normal · p + d = 0` (camera optical frame, metres).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plane {
+    pub normal: [f64; 3],
+    pub d: f64,
+}
+
+/// Object point cloud, centre and optional fitted plane (camera optical frame, metres).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectGeometry {
+    pub id: u32,
+    pub points: Vec<[f32; 3]>,
+    pub center: [f64; 3],
+    pub plane: Option<Plane>,
+}
+
+/// Object pose: position (metres) and orientation quaternion `[x, y, z, w]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectPose {
+    pub id: u32,
+    pub position: [f64; 3],
+    pub orientation: [f64; 4],
+}

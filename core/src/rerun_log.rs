@@ -4,7 +4,8 @@
 use std::fmt;
 
 use rerun::archetypes::{
-    AnnotationContext, Boxes2D, Image, LineStrips2D, Points2D, SegmentationImage, TextDocument,
+    AnnotationContext, Arrows3D, Boxes2D, Image, LineStrips2D, LineStrips3D, Points2D, Points3D, SegmentationImage,
+    TextDocument,
 };
 use rerun::components::ImageFormat;
 use rerun::encodings::{ChannelDatatype, ClassDescription, ColorModel as RerunColorModel};
@@ -81,6 +82,25 @@ fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStream
                 .with_colors(colors.iter().copied()),
         ),
         Primitive::TextDocument { text } => rec.log(path, &TextDocument::new(text.as_str())),
+        Primitive::Points3D { positions, labels, colors } => rec.log(
+            path,
+            &Points3D::new(positions.iter().copied())
+                .with_labels(labels.iter().map(String::as_str))
+                .with_colors(colors.iter().copied()),
+        ),
+        Primitive::LineStrips3D { strips, labels, colors } => rec.log(
+            path,
+            &LineStrips3D::new(strips.iter().cloned())
+                .with_labels(labels.iter().map(String::as_str))
+                .with_colors(colors.iter().copied()),
+        ),
+        Primitive::Arrows3D { origins, vectors, labels, colors } => rec.log(
+            path,
+            &Arrows3D::from_vectors(vectors.iter().copied())
+                .with_origins(origins.iter().copied())
+                .with_labels(labels.iter().map(String::as_str))
+                .with_colors(colors.iter().copied()),
+        ),
     }
 }
 

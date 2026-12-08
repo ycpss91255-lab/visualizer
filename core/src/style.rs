@@ -45,3 +45,15 @@ pub fn metric_text(value: f64) -> String {
         "?".to_string()
     }
 }
+
+/// 3D display sizes (metres). No `Default`: values come from parameters (README documents defaults).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style3D {
+    /// Half the side length of the drawn plane patch.
+    pub plane_half_size: f32,
+    /// Length of pose axes and of the plane normal arrow.
+    pub axis_length: f32,
+}
+
+/// Pose axis colours x, y, z.
+pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];

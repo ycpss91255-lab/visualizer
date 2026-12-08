@@ -4,8 +4,9 @@ mod input;
 pub mod rerun_log;
 pub mod scene;
 pub mod style;
+mod vec3;
 
 pub use input::{
-    BBox, CentroidDelta, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, PixelFormat, Point2,
-    Segmentation,
+    BBox, CentroidDelta, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, Plane, Point2, Segmentation,
 };

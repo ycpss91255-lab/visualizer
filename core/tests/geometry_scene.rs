@@ -89,6 +89,7 @@ fn object(
     plane: Option<Plane>,
 ) -> ObjectGeometry {
     ObjectGeometry {
+        request_id: "req-1".to_string(),
         id,
         points,
         center,
@@ -355,6 +356,7 @@ const BLUE: Rgba = [0, 0, 255, 255];
 
 fn pose(id: u32, orientation: [f64; 4]) -> ObjectPose {
     ObjectPose {
+        request_id: "req-1".to_string(),
         id,
         position: [1.0, 2.0, 3.0],
         orientation,
@@ -516,6 +518,7 @@ fn non_finite_pose_position_yields_no_item() {
         [1e300, 0.0, 1.0],
     ] {
         let p = ObjectPose {
+            request_id: "req-1".to_string(),
             id: 5,
             position,
             orientation: [0.0, 0.0, 0.0, 1.0],

@@ -90,6 +90,7 @@ fn text(item: &LogItem) -> &str {
 
 fn pose(id: u32, position: [f64; 3], orientation: [f64; 4]) -> ObjectPose {
     ObjectPose {
+        request_id: "req-1".to_string(),
         id,
         position,
         orientation,
@@ -99,6 +100,7 @@ fn pose(id: u32, position: [f64; 3], orientation: [f64; 4]) -> ObjectPose {
 /// target (0,0,1) identity; actual (0.03,-0.04,1) rotated 90° about z; dx .03, dy -.04, dz 0, distance .05.
 fn known(id: u32) -> PoseComparison {
     PoseComparison {
+        request_id: "req-1".to_string(),
         id,
         target: pose(id, [0.0, 0.0, 1.0], IDENTITY),
         actual: pose(id, [0.03, -0.04, 1.0], ROT_Z_90),

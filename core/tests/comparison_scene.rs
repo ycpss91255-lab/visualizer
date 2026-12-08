@@ -24,6 +24,7 @@ fn comparison(
     non_overlap_pixels: Option<u64>,
 ) -> MaskComparison {
     MaskComparison {
+        request_id: "req-1".to_string(),
         a_id,
         b_id,
         centroid,

@@ -9,7 +9,7 @@ use rerun::archetypes::{Arrows3D, Boxes2D, LineStrips2D, LineStrips3D, Points2D,
 use rerun::components::{Color, HalfSize2D, Position2D, Text};
 use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
-use visualizer_core::rerun_log::{log_items, LogError};
+use visualizer_core::rerun_log::{log_items, log_items_at, LogError};
 use visualizer_core::scene::{
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
     segmentation_items, LogItem, Primitive,
@@ -193,6 +193,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
 fn comparisons() -> Vec<MaskComparison> {
     vec![
         MaskComparison {
+            request_id: "req-1".to_string(),
             a_id: 1,
             b_id: 2,
             centroid: Some(CentroidDelta {
@@ -206,6 +207,7 @@ fn comparisons() -> Vec<MaskComparison> {
             non_overlap_pixels: Some(42),
         },
         MaskComparison {
+            request_id: "req-1".to_string(),
             a_id: 3,
             b_id: 4,
             centroid: None,
@@ -254,6 +256,7 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
         axis_length: 0.2,
     };
     let objects = [ObjectGeometry {
+        request_id: "req-1".to_string(),
         id: 4,
         points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
         center: [0.1, 0.2, 1.05],
@@ -263,6 +266,7 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
         }),
     }];
     let poses = [ObjectPose {
+        request_id: "req-1".to_string(),
         id: 4,
         position: [0.1, 0.2, 1.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
@@ -296,13 +300,16 @@ fn pose_comparison_items_are_logged_at_their_paths() {
     };
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let comparisons = [PoseComparison {
+        request_id: "req-1".to_string(),
         id: 7,
         target: ObjectPose {
+            request_id: "req-1".to_string(),
             id: 7,
             position: [0.0, 0.0, 1.0],
             orientation: [0.0, 0.0, 0.0, 1.0],
         },
         actual: ObjectPose {
+            request_id: "req-1".to_string(),
             id: 7,
             position: [0.03, -0.04, 1.0],
             orientation: [0.0, 0.0, h, h],
@@ -429,6 +436,7 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
         axis_length: 0.2,
     };
     let objects = [ObjectGeometry {
+        request_id: "req-1".to_string(),
         id: 4,
         points: vec![[0.0, 0.0, 1.0]],
         center: [0.0, 0.0, 1.0],
@@ -453,4 +461,61 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
         descriptors.contains(&Points3D::descriptor_colors()),
         "colors missing: {descriptors:?}"
     );
+}
+
+// --- Cycle 9: request_id -> one time point [暫定] ---
+
+/// Values of `timeline` in a chunk, or None when the chunk has no such timeline column.
+fn timeline_values(chunk: &Chunk, timeline: &str) -> Option<Vec<i64>> {
+    let name = rerun::TimelineName::try_new(timeline).expect("non-empty timeline name");
+    chunk.timelines().get(&name).map(|column| column.times_raw().to_vec())
+}
+
+#[test]
+fn log_items_at_some_index_puts_every_chunk_on_that_sequence_value() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "request", Some(7), &items).expect("log at 7");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 5, "fixture logs 5 entities");
+    for chunk in &chunks {
+        let values = timeline_values(chunk, "request")
+            .unwrap_or_else(|| panic!("{} has no 'request' timeline", chunk.entity_path()));
+        assert_eq!(values, vec![7; chunk.num_rows()], "{}", chunk.entity_path());
+    }
+}
+
+#[test]
+fn log_items_at_uses_the_given_timeline_name() {
+    let items = frame_items(ROOT, &frame());
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "req_seq", Some(3), &items).expect("log at 3");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(timeline_values(&chunks[0], "req_seq"), Some(vec![3]));
+    assert_eq!(timeline_values(&chunks[0], "request"), None);
+}
+
+#[test]
+fn log_items_at_none_logs_without_the_timeline_even_after_some() {
+    let (rec, storage) = memory_recording();
+    // First log at Some(7), then None on a different entity: the 7 must not stick.
+    log_items_at(&rec, "request", Some(7), &frame_items("first", &frame())).expect("log at 7");
+    log_items_at(&rec, "request", None, &frame_items("second", &frame())).expect("log without index");
+    let chunks = data_chunks(&storage);
+
+    let first = chunks.iter().find(|c| c.entity_path() == &EntityPath::from("first")).expect("first chunk");
+    let second = chunks.iter().find(|c| c.entity_path() == &EntityPath::from("second")).expect("second chunk");
+    assert_eq!(timeline_values(first, "request"), Some(vec![7]));
+    assert_eq!(timeline_values(second, "request"), None);
+}
+
+#[test]
+fn log_items_at_logs_at_the_item_paths() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "request", Some(0), &items).expect("log at 0");
+    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage).iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
 }

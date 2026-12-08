@@ -3,7 +3,9 @@
 
 use std::fmt;
 
-use rerun::archetypes::{AnnotationContext, Boxes2D, Image, SegmentationImage};
+use rerun::archetypes::{
+    AnnotationContext, Boxes2D, Image, LineStrips2D, Points2D, SegmentationImage, TextDocument,
+};
 use rerun::components::ImageFormat;
 use rerun::encodings::{ChannelDatatype, ClassDescription, ColorModel as RerunColorModel};
 use rerun::{RecordingStream, RecordingStreamError};
@@ -66,6 +68,19 @@ fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStream
                 .with_labels(labels.iter().map(String::as_str))
                 .with_colors(colors.iter().copied()),
         ),
+        Primitive::Points2D { positions, labels, colors } => rec.log(
+            path,
+            &Points2D::new(positions.iter().copied())
+                .with_labels(labels.iter().map(String::as_str))
+                .with_colors(colors.iter().copied()),
+        ),
+        Primitive::LineStrips2D { strips, labels, colors } => rec.log(
+            path,
+            &LineStrips2D::new(strips.iter().cloned())
+                .with_labels(labels.iter().map(String::as_str))
+                .with_colors(colors.iter().copied()),
+        ),
+        Primitive::TextDocument { text } => rec.log(path, &TextDocument::new(text.as_str())),
     }
 }
 

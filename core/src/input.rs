@@ -156,3 +156,31 @@ pub struct Segmentation {
     pub request_id: String,
     pub instances: Vec<Instance>,
 }
+
+/// Pixel coordinates (image coords, y down).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point2 {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Centroids of masks A and B and their offset; sign = B − A.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CentroidDelta {
+    pub a: Point2,
+    pub b: Point2,
+    pub dx: f64,
+    pub dy: f64,
+    pub distance: f64,
+}
+
+/// Comparison of two instances' masks (mirrors `mask_compare_core::Comparison`).
+/// `None` = metric not selected / not provided.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskComparison {
+    pub a_id: u32,
+    pub b_id: u32,
+    pub centroid: Option<CentroidDelta>,
+    pub boundary_distance: Option<f64>,
+    pub non_overlap_pixels: Option<u64>,
+}

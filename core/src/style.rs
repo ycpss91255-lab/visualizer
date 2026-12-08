@@ -31,3 +31,17 @@ pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
         format!("{name} ?")
     }
 }
+
+/// Colour of mask A's centroid in a comparison.
+pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
+/// Colour of mask B's centroid in a comparison.
+pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
+
+/// `{value:.1}`, or `?` when non-finite.
+pub fn metric_text(value: f64) -> String {
+    if value.is_finite() {
+        format!("{value:.1}")
+    } else {
+        "?".to_string()
+    }
+}

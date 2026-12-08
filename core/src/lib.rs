@@ -5,4 +5,7 @@ pub mod rerun_log;
 pub mod scene;
 pub mod style;
 
-pub use input::{BBox, ColorImage, Frame, InputError, Instance, Mask, PixelFormat, Segmentation};
+pub use input::{
+    BBox, CentroidDelta, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, PixelFormat, Point2,
+    Segmentation,
+};

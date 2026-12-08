@@ -6,3 +6,7 @@ license = "Apache-2.0"
 description = "Pure-Rust core of visualizer: turn vision outputs into Rerun display objects (no ROS, D9)."
 
 [dependencies]
+
+[dev-dependencies]
+# Pinned; default features off, only the SDK (RecordingStream, archetypes, memory sink).
+rerun = { version = "=0.45.0", default-features = false, features = ["sdk"] }

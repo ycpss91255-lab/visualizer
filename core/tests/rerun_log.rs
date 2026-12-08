@@ -1,0 +1,144 @@
+//! Tests for the Rerun mapping layer (`rerun_log::log_items`), using an in-memory recording sink.
+//!
+//! The memory sink is read back by decoding each `LogMsg::ArrowMsg` into a `Chunk`
+//! (rerun 0.45.0: `MemorySinkStorage::take`, `Chunk::from_arrow_msg`, `Chunk::iter_component`).
+
+use std::collections::BTreeSet;
+
+use rerun::archetypes::Boxes2D;
+use rerun::components::{Color, HalfSize2D, Position2D, Text};
+use rerun::log::{Chunk, LogMsg};
+use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
+use visualizer_core::rerun_log::{log_items, LogError};
+use visualizer_core::scene::{frame_items, segmentation_items, LogItem};
+use visualizer_core::{BBox, ColorImage, Frame, Instance, Mask, PixelFormat, Segmentation};
+
+const ROOT: &str = "camera/image";
+
+fn memory_recording() -> (RecordingStream, rerun::sink::MemorySinkStorage) {
+    RecordingStreamBuilder::new("visualizer_core_test")
+        .send_properties(false)
+        .memory()
+        .expect("memory recording")
+}
+
+/// Data chunks in the sink, excluding Rerun's reserved `__*` entities.
+fn data_chunks(storage: &rerun::sink::MemorySinkStorage) -> Vec<Chunk> {
+    storage
+        .take()
+        .iter()
+        .filter_map(|msg| match msg {
+            LogMsg::ArrowMsg(_, arrow_msg) => Some(Chunk::from_arrow_msg(arrow_msg).expect("decodable chunk")),
+            _ => None,
+        })
+        .filter(|chunk| !chunk.entity_path().is_reserved())
+        .collect()
+}
+
+fn frame() -> Frame {
+    Frame {
+        request_id: "req-1".to_string(),
+        stamp_ns: 1,
+        frame_id: "camera_color_optical_frame".to_string(),
+        image: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
+    }
+}
+
+fn segmentation() -> Segmentation {
+    let mask = Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask");
+    Segmentation {
+        request_id: "req-1".to_string(),
+        instances: vec![
+            Instance { id: 3, label: "cup".into(), confidence: 0.87, bbox: BBox { x: 10, y: 20, w: 30, h: 40 }, mask: Some(mask) },
+            Instance { id: 4, label: "bowl".into(), confidence: 0.5, bbox: BBox { x: 1, y: 2, w: 3, h: 5 }, mask: None },
+        ],
+    }
+}
+
+fn all_items() -> Vec<LogItem> {
+    let mut items = frame_items(ROOT, &frame());
+    items.extend(segmentation_items(ROOT, &segmentation()));
+    items
+}
+
+#[test]
+fn log_error_is_a_displayable_std_error() {
+    fn assert_error<E: std::error::Error + std::fmt::Display>() {}
+    assert_error::<LogError>();
+}
+
+#[test]
+fn logging_items_succeeds() {
+    let (rec, _storage) = memory_recording();
+    assert!(log_items(&rec, &all_items()).is_ok());
+}
+
+#[test]
+fn logging_no_items_logs_no_data() {
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &[]).expect("log empty");
+    assert!(data_chunks(&storage).is_empty());
+}
+
+#[test]
+fn logged_entity_paths_equal_item_paths() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+
+    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage).iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: 1 image + (annotation, mask, bbox) + bbox = 5 distinct paths.
+    assert_eq!(expected.len(), 5);
+}
+
+#[test]
+fn one_logged_row_per_item() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+
+    let rows: usize = data_chunks(&storage).iter().map(Chunk::num_rows).sum();
+    assert_eq!(rows, items.len());
+}
+
+#[test]
+fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
+    // Rerun stores Boxes2D as centers + half sizes: bbox x=10 y=20 w=30 h=40 -> center (25, 40), half (15, 20).
+    let items = segmentation_items(ROOT, &segmentation());
+    let bbox_item = items.iter().find(|i| i.path == "camera/image/instances/3/bbox").expect("bbox item");
+    let colour = match &bbox_item.primitive {
+        visualizer_core::scene::Primitive::Boxes2D { colors, .. } => colors[0],
+        other => panic!("expected Boxes2D, got {other:?}"),
+    };
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, std::slice::from_ref(bbox_item)).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    let chunk = &chunks[0];
+    assert_eq!(chunk.entity_path(), &EntityPath::from("camera/image/instances/3/bbox"));
+
+    let centers: Vec<[f32; 2]> = chunk
+        .iter_component::<Position2D>(Boxes2D::descriptor_centers().component)
+        .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
+        .collect();
+    let half_sizes: Vec<[f32; 2]> = chunk
+        .iter_component::<HalfSize2D>(Boxes2D::descriptor_half_sizes().component)
+        .flat_map(|row| row.iter().map(|h| [h.0.x(), h.0.y()]).collect::<Vec<_>>())
+        .collect();
+    let labels: Vec<String> = chunk
+        .iter_component::<Text>(Boxes2D::descriptor_labels().component)
+        .flat_map(|row| row.iter().map(|t| t.as_str().to_string()).collect::<Vec<_>>())
+        .collect();
+    let colours: Vec<[u8; 4]> = chunk
+        .iter_component::<Color>(Boxes2D::descriptor_colors().component)
+        .flat_map(|row| row.iter().map(|c| c.0.to_array()).collect::<Vec<_>>())
+        .collect();
+
+    assert_eq!(centers, vec![[25.0, 40.0]]);
+    assert_eq!(half_sizes, vec![[15.0, 20.0]]);
+    assert_eq!(labels, vec!["cup 0.87".to_string()]);
+    assert_eq!(colours, vec![colour]);
+}

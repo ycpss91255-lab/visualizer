@@ -3,6 +3,7 @@
 mod input;
 pub mod rerun_log;
 pub mod scene;
+pub mod serve;
 pub mod style;
 mod vec3;
 

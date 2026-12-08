@@ -41,3 +41,13 @@ setup() {
   [ -n "${passed}" ] || { echo "no node_ros lib test result in the log:"; grep -E '^ *Running |^test result:' "${LOG}"; false; }
   [ "${passed}" -gt 0 ]
 }
+
+@test "cargo test ran every core integration test file (core/tests/*.rs)" {
+  # The core's tests run in the gate too (they replace the interim CI).
+  local f name missing=""
+  for f in "${RS_SRC}"/core/tests/*.rs; do
+    name="$(basename "${f}")"
+    grep -qE "^ *Running tests/${name} " "${LOG}" || missing+=" ${name}"
+  done
+  [ -z "${missing}" ] || { echo "not run:${missing}"; grep -E '^ *Running ' "${LOG}"; false; }
+}

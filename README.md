@@ -19,7 +19,16 @@ ROS 2 topic ──(ROS 外層，待範本)──▶ 核心輸入型別 ──sce
 |---|---|---|
 | Scene | `scene`（`image`、`comparison`、`spatial`、`paths`）、`style`、輸入型別 | 純函式 `輸入 → Vec<LogItem>`。`LogItem` = entity path + `Primitive`，每個 `Primitive` 一對一對應同名的 Rerun archetype。不依賴任何 crate，所有「數量與位置」的單元測試都在這層。 |
 | Rerun 對映 | `rerun_log` | `log_items(&RecordingStream, &[LogItem])`：把 primitive 轉成 `rerun::*` archetype 並記錄。只有這層（與 `serve`）依賴 `rerun`（鎖定 `=0.45.0`）。 |
-| 網頁伺服器 | `serve` | 在容器內啟動 Rerun gRPC 資料伺服器（`serve_grpc`）與網頁 viewer（`serve_web_viewer`）。 |
+| 網頁伺服器 | `serve` | 在容器內啟動 Rerun gRPC 資料伺服器（`serve_grpc`）與網頁 viewer（`serve_web_viewer`），可同時錄製 `.rrd`。 |
+
+輔助模組（不依賴 ROS）：`timeline`（request_id → 時間點）、`show`（顯示開關）。一次請求的流程：
+
+```
+items = *_items(root, 輸入…)                    // scene
+items = show::filter_items(items, &show)         // 顯示開關
+index = timeline.index(&request_id)              // request_id → 序號
+rerun_log::log_items_at(rec, "request", index, &items)
+```
 
 輸入型別（`Frame`、`Segmentation`、`MaskComparison`、`ObjectGeometry`、`ObjectPose`、`PoseComparison`）是自己的型別，對應 vision_interfaces#1；ROS 外層只負責訂閱並轉成這些型別。
 
@@ -51,7 +60,7 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 
 **為什麼是兩個 port：** Rerun 0.45 的網頁 viewer 是靜態網頁（web port），載入後再依 `?url=` 連到另一個 gRPC port 取資料。issue 寫的是「一個 HTTP port」，這個落差已回報（規格缺口 6），目前先做成兩個可設定的 port。兩個 port 都要從容器對外開放（`just serve` 已加上 `-p`）。
 
-示範程式 `core/examples/demo.rs` 只從環境變數讀設定（程式內沒有預設值）：`VIZ_BIND_IP`、`VIZ_PUBLIC_HOST`、`VIZ_WEB_PORT`、`VIZ_GRPC_PORT`、`VIZ_MEMORY_LIMIT`，由 `just serve` 設定。
+示範程式 `core/examples/demo.rs` 只從環境變數讀設定（程式內沒有預設值）：`VIZ_BIND_IP`、`VIZ_PUBLIC_HOST`、`VIZ_WEB_PORT`、`VIZ_GRPC_PORT`、`VIZ_MEMORY_LIMIT`、`VIZ_TIMELINE`，以及選用的 `VIZ_RECORD_PATH`，由 `just serve` 設定。
 
 ## 可顯示的資料與 entity path [暫定]
 
@@ -107,6 +116,59 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 - 同一則訊息內 id 唯一：instance id、mask 比對的 (a_id, b_id)、姿態比對 id。重複時 entity path 會相撞，後者蓋掉前者。
 - `geometry_items` 與 `pose_items` 共用 `{root}/objects/{id}`，兩者要給同一個 root，同一物件的幾何和姿態才會在同一個 entity 下。
 
+## request_id 時間對齊 [暫定]
+
+同一次請求（同一個 `request_id`）的所有輸出都記錄在 sequence timeline 的**同一個時間點**（D14），在 Rerun 裡拖時間軸時會一起出現。
+
+- `RequestTimeline::new(capacity)`：第一次看到的 request_id 依序得到 0、1、2…；再看到同一個 id 回傳同一個序號。
+- 只記得最近 `capacity` 個 id（先進先出）。被忘掉的 id 再出現時會得到**新的**序號，序號不重複使用。`capacity` 為 0 → `TimelineError`。
+- 空的 request_id → 沒有序號：`log_items_at(.., None, ..)` 會關掉這條 timeline，只用 log time 記錄。
+- timeline 名稱是參數（示範與 `just serve` 用 `request`），核心沒有寫死。
+- 所有輸入型別都有 `request_id`，ROS 層用它查序號。
+
+| 參數 | 暫定預設 | 說明 |
+|---|---|---|
+| timeline 名稱 | `request` | Rerun sequence timeline 名稱（`just serve` 的 `timeline` 變數 → `VIZ_TIMELINE`） |
+| timeline capacity | `64` | 記得幾個 request_id；要大於「同一請求的輸出最晚多久才全部到齊」期間會出現的請求數 |
+
+## 顯示開關 ShowConfig [暫定]
+
+`show::filter_items(items, &show)` 在記錄前依種類過濾，保持原本順序；認不出種類的 item 一律保留。種類由 entity path 判斷（規則和產生路徑的程式同在 `scene/paths.rs`），影像則依 primitive 判斷。**預設全部開啟**（`ShowConfig` 沒有 `Default`，預設值寫在這裡，之後放 param.yaml）。
+
+| 欄位 | 預設 | 控制的 item |
+|---|---|---|
+| `image` | `true` | `Frame` 影像 |
+| `masks` | `true` | `instances/{id}`（AnnotationContext）與 `instances/{id}/mask` |
+| `boxes` | `true` | `instances/{id}/bbox` |
+| `mask_comparisons` | `true` | `comparisons/{a}-{b}/` 下的 centroids、link、summary |
+| `point_clouds` | `true` | `objects/{id}/points` |
+| `centers` | `true` | `objects/{id}/center` |
+| `planes` | `true` | `objects/{id}/plane/outline`、`plane/normal` |
+| `poses` | `true` | `objects/{id}/pose` |
+| `pose_comparisons` | `true` | `pose_comparisons/{id}/` 下的 target、actual、offset、summary |
+
+## `.rrd` 錄製 [暫定]
+
+`serve::start_with_recording(app_id, &cfg, &RecordConfig { enabled, path })`：開啟時，同一條 recording stream 同時送到 gRPC（即時畫面）和 `.rrd` 檔。
+
+- `path` 的上層目錄必須已存在，否則回傳 `ServeError::Record`（不會 panic）；關閉時與 `start` 完全相同，不建立檔案。
+- `Server` 被 drop 時會 flush 並關閉檔案。示範程式每次請求後都會 `flush_blocking()`，因為 Ctrl+C 會直接結束行程，不會執行 drop。
+- 錄製沒有檔案大小上限，長時間錄製請留意磁碟空間。
+
+用 `just serve` 錄製：`RECORD_PATH` 是**容器內**的路徑，repo 掛載在 `/ws`：
+
+```sh
+mkdir -p recordings
+RECORD_PATH=/ws/recordings/demo.rrd just serve    # 檔案在 repo 的 recordings/demo.rrd
+```
+
+`RECORD_PATH` 沒設或為空 → 不錄製。`*.rrd` 已列在 `.gitignore`。
+
+**用 Rerun 網頁 viewer 回放：**
+- 打開 Rerun 網頁 viewer（<https://rerun.io/viewer>，版本要和 `rerun` crate 的 `0.45.0` 相容），把 `.rrd` 檔拖進頁面，或用左上角選單開啟檔案。（驗收關卡：這一步需人工確認。）
+- 或在有安裝 Rerun 0.45 的電腦執行 `rerun recordings/demo.rrd`。
+- 回放時拖 `request` 時間軸，即可逐一查看每次請求的完整輸出。
+
 ## 參數與暫定預設值
 
 核心的 config／style struct **沒有 `Default`**（D50）：預設值之後放在 `config/visualizer.param.yaml`（待 ros_node-rs 範本），由 ROS 層載入並傳進核心。下表的預設值是暫定的，目前只用在示範程式與 `just serve`。
@@ -128,12 +190,19 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 | `grpc_port` | `9876` | gRPC 資料 port |
 | `memory_limit` | `25%` | 伺服器端緩衝上限 |
 
+`RecordConfig`（`.rrd` 錄製）：
+
+| 欄位 | 暫定預設 | 說明 |
+|---|---|---|
+| `enabled` | `false` | 是否錄製（`just serve`：`RECORD_PATH` 非空即開啟） |
+| `path` | （無） | 輸出檔路徑，上層目錄必須存在 |
+
 ## ROS 訂閱與 topic（待範本）
 
 ROS 2 外層（rclrs 訂閱，轉成核心型別）要等 ycpss91255-lab/ros_node-rs#1（node 範本）與 ycpss91255-lab/vision_interfaces#1（訊息型別）完成後才會加入。
 預計訂閱的訊息：`Frame`、`SegmentationResult`、`MaskComparison`、`ObjectGeometry`、`ObjectPose`、`PoseComparison`；topic 名稱依 node 規範（ros_node-rs#2）可覆蓋，確定後補在這裡。
 
-尚未實作（issue 的後續切片）：以 `request_id` 對齊同一次請求的輸出到同一時間點（D14）、錄製 `.rrd`（路徑與開關由參數決定）、由參數選擇要顯示的內容（D38）。
+`request_id` 時間對齊、顯示開關、`.rrd` 錄製在核心已完成（見上方各節）；要接到 ROS 參數（param.yaml）則要等範本。
 
 ## 開發
 
@@ -147,4 +216,13 @@ just serve    # 示範伺服器（見「網址與 port」）
 ```
 
 `just build-image` 會被上述 recipe 自動呼叫（Docker 有快取）。
+
+### CI gate（暫代範本）
+
+`.github/workflows/ci.yaml` 是暫用的 CI，等 ros_node-rs#1 範本的 CI 完成後會換掉。
+
+- 觸發：`pull_request`、`merge_group`、push 到 `main`。
+- 必要 check 是 job **`gate`**（`ubuntu-latest`，`timeout-minutes: 60`）：安裝 `just`（鎖定版本），在 Docker 內跑 `just test` 與 `just lint`，跟本機完全相同。
+- 快取 `.cargo-home` 與 `target`，key 取自 `Cargo.lock` 與 `docker/dev.Dockerfile`。
+- `core/tests/ci_workflow.rs` 會檢查這份 workflow 的觸發條件與 `gate` job，改 workflow 時測試會擋下不合約定的修改。
 開發流程是嚴格 TDD（red → green → refactor），測試先於實作 commit。

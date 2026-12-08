@@ -10,9 +10,11 @@ use rerun::components::{Color, HalfSize2D, Position2D, Text};
 use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
 use visualizer_core::rerun_log::{log_items, LogError};
-use visualizer_core::scene::{comparison_items, frame_items, segmentation_items, LogItem};
+use visualizer_core::scene::{comparison_items, frame_items, geometry_items, pose_items, segmentation_items, LogItem};
+use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, PixelFormat, Point2, Segmentation,
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat, Plane,
+    Point2, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -185,4 +187,29 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
         .collect();
     assert_eq!(positions, vec![[10.0, 20.0], [13.0, 16.0]]);
+}
+
+#[test]
+fn geometry_and_pose_items_are_logged_at_their_paths() {
+    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+    let objects = [ObjectGeometry {
+        id: 4,
+        points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
+        center: [0.1, 0.2, 1.05],
+        plane: Some(Plane { normal: [0.0, 0.0, -1.0], d: 1.0 }),
+    }];
+    let poses = [ObjectPose { id: 4, position: [0.1, 0.2, 1.0], orientation: [0.0, 0.0, 0.0, 1.0] }];
+    let mut items = geometry_items(ROOT, &objects, &style);
+    items.extend(pose_items(ROOT, &poses, &style));
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log 3D items");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
+    assert_eq!(expected.len(), 5);
+    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
 }

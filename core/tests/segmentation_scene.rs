@@ -197,3 +197,86 @@ fn consecutive_ids_get_distinct_colours() {
     let items = segmentation_items(ROOT, &s);
     assert_ne!(bbox_color(&items, 0), bbox_color(&items, 1));
 }
+
+// --- Round 2 edge cases (lead decision, [暫定]) ---
+
+/// Label text of the single bbox item produced for one mask-less instance.
+fn bbox_label_for(confidence: f32) -> String {
+    let s = seg(vec![instance(1, "cup", confidence, bbox(0, 0, 1, 1), None)]);
+    let items = segmentation_items(ROOT, &s);
+    assert_eq!(items.len(), 1, "expected only the bbox item: {items:?}");
+    let (_, _, labels, _) = boxes(&items[0]);
+    assert_eq!(labels.len(), 1);
+    labels[0].clone()
+}
+
+#[test]
+fn positive_infinite_confidence_is_shown_as_question_mark() {
+    assert_eq!(bbox_label_for(f32::INFINITY), "cup ?");
+}
+
+#[test]
+fn negative_infinite_confidence_is_shown_as_question_mark() {
+    assert_eq!(bbox_label_for(f32::NEG_INFINITY), "cup ?");
+}
+
+#[test]
+fn infinite_confidence_annotation_label_is_question_mark_too() {
+    let s = seg(vec![instance(2, "cup", f32::INFINITY, bbox(0, 0, 3, 2), Some(small_mask()))]);
+    let items = segmentation_items(ROOT, &s);
+    assert_eq!(annotation(&items[0]).1, "cup ?");
+}
+
+#[test]
+fn out_of_range_finite_confidence_is_shown_unclamped() {
+    // No clamping: upstream errors must stay visible.
+    assert_eq!(bbox_label_for(-0.5), "cup -0.50");
+    assert_eq!(bbox_label_for(1.7), "cup 1.70");
+}
+
+#[test]
+fn zero_width_bbox_with_mask_yields_mask_items_but_no_bbox() {
+    let s = seg(vec![instance(3, "cup", 0.87, bbox(10, 20, 0, 40), Some(small_mask()))]);
+    let items = segmentation_items(ROOT, &s);
+    assert_eq!(paths(&items), vec!["camera/image/instances/3", "camera/image/instances/3/mask"]);
+    assert!(matches!(items[0].primitive, Primitive::AnnotationContext { .. }));
+    assert!(matches!(items[1].primitive, Primitive::SegmentationImage { .. }));
+}
+
+#[test]
+fn zero_height_bbox_with_mask_yields_mask_items_but_no_bbox() {
+    let s = seg(vec![instance(3, "cup", 0.87, bbox(10, 20, 30, 0), Some(small_mask()))]);
+    let items = segmentation_items(ROOT, &s);
+    assert_eq!(paths(&items), vec!["camera/image/instances/3", "camera/image/instances/3/mask"]);
+}
+
+#[test]
+fn all_zero_bbox_with_mask_yields_mask_items_but_no_bbox() {
+    // vision_interfaces: an empty mask comes with bbox (0, 0, 0, 0).
+    let empty_mask = Mask::from_mono8(3, 2, vec![0; 6]).expect("valid mask");
+    let s = seg(vec![instance(3, "cup", 0.87, bbox(0, 0, 0, 0), Some(empty_mask))]);
+    let items = segmentation_items(ROOT, &s);
+    assert_eq!(paths(&items), vec!["camera/image/instances/3", "camera/image/instances/3/mask"]);
+}
+
+#[test]
+fn zero_area_bbox_without_mask_yields_no_items() {
+    let s = seg(vec![
+        instance(3, "cup", 0.87, bbox(0, 0, 0, 0), None),
+        instance(4, "box", 0.5, bbox(5, 5, 0, 7), None),
+    ]);
+    assert!(segmentation_items(ROOT, &s).is_empty());
+}
+
+#[test]
+fn zero_area_instance_does_not_disturb_neighbours_order() {
+    let s = seg(vec![
+        instance(1, "a", 0.5, bbox(0, 0, 1, 1), None),
+        instance(2, "b", 0.5, bbox(0, 0, 0, 0), None),
+        instance(3, "c", 0.5, bbox(0, 0, 1, 1), None),
+    ]);
+    assert_eq!(
+        paths(&segmentation_items(ROOT, &s)),
+        vec!["camera/image/instances/1/bbox", "camera/image/instances/3/bbox"]
+    );
+}

@@ -10,11 +10,13 @@ use rerun::components::{Color, HalfSize2D, Position2D, Text};
 use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
 use visualizer_core::rerun_log::{log_items, LogError};
-use visualizer_core::scene::{comparison_items, frame_items, geometry_items, pose_items, segmentation_items, LogItem};
+use visualizer_core::scene::{
+    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items, segmentation_items, LogItem,
+};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
     BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat, Plane,
-    Point2, Segmentation,
+    Point2, PoseComparison, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -211,5 +213,32 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
     assert_eq!(logged, expected);
     // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
     assert_eq!(expected.len(), 5);
+    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+}
+
+#[test]
+fn pose_comparison_items_are_logged_at_their_paths() {
+    let style = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let comparisons = [PoseComparison {
+        id: 7,
+        target: ObjectPose { id: 7, position: [0.0, 0.0, 1.0], orientation: [0.0, 0.0, 0.0, 1.0] },
+        actual: ObjectPose { id: 7, position: [0.03, -0.04, 1.0], orientation: [0.0, 0.0, h, h] },
+        dx: 0.03,
+        dy: -0.04,
+        dz: 0.0,
+        distance: 0.05,
+    }];
+    let items = pose_comparison_items(ROOT, &comparisons, &style);
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log pose comparisons");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: target, actual, offset, summary.
+    assert_eq!(expected.len(), 4);
     assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
 }

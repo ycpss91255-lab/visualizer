@@ -5,13 +5,15 @@
 
 use std::collections::BTreeSet;
 
-use rerun::archetypes::Boxes2D;
+use rerun::archetypes::{Boxes2D, Points2D};
 use rerun::components::{Color, HalfSize2D, Position2D, Text};
 use rerun::log::{Chunk, LogMsg};
 use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
 use visualizer_core::rerun_log::{log_items, LogError};
-use visualizer_core::scene::{frame_items, segmentation_items, LogItem};
-use visualizer_core::{BBox, ColorImage, Frame, Instance, Mask, PixelFormat, Segmentation};
+use visualizer_core::scene::{comparison_items, frame_items, segmentation_items, LogItem};
+use visualizer_core::{
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, PixelFormat, Point2, Segmentation,
+};
 
 const ROOT: &str = "camera/image";
 
@@ -141,4 +143,46 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     assert_eq!(half_sizes, vec![[15.0, 20.0]]);
     assert_eq!(labels, vec!["cup 0.87".to_string()]);
     assert_eq!(colours, vec![colour]);
+}
+
+fn comparisons() -> Vec<MaskComparison> {
+    vec![
+        MaskComparison {
+            a_id: 1,
+            b_id: 2,
+            centroid: Some(CentroidDelta {
+                a: Point2 { x: 10.0, y: 20.0 },
+                b: Point2 { x: 13.0, y: 16.0 },
+                dx: 3.0,
+                dy: -4.0,
+                distance: 5.0,
+            }),
+            boundary_distance: Some(2.5),
+            non_overlap_pixels: Some(42),
+        },
+        MaskComparison { a_id: 3, b_id: 4, centroid: None, boundary_distance: None, non_overlap_pixels: Some(7) },
+    ]
+}
+
+#[test]
+fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
+    let items = comparison_items(ROOT, &comparisons());
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log comparisons");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: centroids + link + summary, then summary only.
+    assert_eq!(expected.len(), 4);
+    assert_eq!(chunks.iter().map(Chunk::num_rows).sum::<usize>(), items.len());
+
+    let centroids_path = EntityPath::from("camera/image/comparisons/1-2/centroids");
+    let chunk = chunks.iter().find(|c| c.entity_path() == &centroids_path).expect("centroids chunk");
+    let positions: Vec<[f32; 2]> = chunk
+        .iter_component::<Position2D>(Points2D::descriptor_positions().component)
+        .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(positions, vec![[10.0, 20.0], [13.0, 16.0]]);
 }

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use visualizer_core::rerun_log::log_items;
 use visualizer_core::scene::{frame_items, segmentation_items};
 use visualizer_core::serve::{grpc_url, start, viewer_url, ServeConfig, ServeError};
-use visualizer_core::{BBox, ColorImage, Frame, Instance, PixelFormat, Segmentation};
+use visualizer_core::{BBox, ColorImage, Frame, Instance, Mask, PixelFormat, Segmentation};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -80,13 +80,13 @@ fn items() -> Vec<visualizer_core::scene::LogItem> {
         request_id: "req-1".into(),
         stamp_ns: 1,
         frame_id: "camera_color_optical_frame".into(),
-        image: ColorImage::new(2, 1, PixelFormat::Rgb8, vec![1, 2, 3, 4, 5, 6]).unwrap(),
+        color: ColorImage::new(2, 1, PixelFormat::Rgb8, vec![1, 2, 3, 4, 5, 6]).unwrap(),
     };
     let seg = Segmentation {
         request_id: "req-1".into(),
+        prompt_name: "cup".into(),
         instances: vec![Instance {
-            id: 1,
-            label: "cup".into(),
+            instance_id: 1,
             confidence: 0.9,
             bbox: BBox {
                 x: 0,
@@ -94,7 +94,7 @@ fn items() -> Vec<visualizer_core::scene::LogItem> {
                 w: 1,
                 h: 1,
             },
-            mask: None,
+            mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
         }],
     };
     let mut items = frame_items("camera/image", &frame);

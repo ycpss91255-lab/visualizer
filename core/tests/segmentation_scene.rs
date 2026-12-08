@@ -1,19 +1,12 @@
-//! Known-answer tests for `segmentation_items` (API contract: "Primitives", "Entity paths and content").
+//! Known-answer tests for `segmentation_items` (API contract: "Entity paths and content",
+//! "Cycles 14–17": SegmentationResult / Instance aligned to vision_interfaces v0.1.0).
+
+use std::collections::BTreeSet;
 
 use visualizer_core::scene::{segmentation_items, LogItem, Primitive, Rgba};
 use visualizer_core::{BBox, Instance, Mask, Segmentation};
 
 const ROOT: &str = "camera/image";
-
-fn instance(id: u32, label: &str, confidence: f32, bbox: BBox, mask: Option<Mask>) -> Instance {
-    Instance {
-        id,
-        label: label.to_string(),
-        confidence,
-        bbox,
-        mask,
-    }
-}
 
 fn bbox(x: u32, y: u32, w: u32, h: u32) -> BBox {
     BBox { x, y, w, h }
@@ -24,9 +17,19 @@ fn small_mask() -> Mask {
     Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask")
 }
 
-fn seg(instances: Vec<Instance>) -> Segmentation {
+fn instance(instance_id: u32, confidence: f32, bbox: BBox) -> Instance {
+    Instance {
+        instance_id,
+        mask: small_mask(),
+        bbox,
+        confidence,
+    }
+}
+
+fn seg(prompt_name: &str, instances: Vec<Instance>) -> Segmentation {
     Segmentation {
         request_id: "req-1".to_string(),
+        prompt_name: prompt_name.to_string(),
         instances,
     }
 }
@@ -38,7 +41,6 @@ fn paths(items: &[LogItem]) -> Vec<&str> {
 /// Borrowed (mins, sizes, labels, colors) of a Boxes2D item.
 type BoxesView<'a> = (&'a [[f32; 2]], &'a [[f32; 2]], &'a [String], &'a [Rgba]);
 
-/// Returns (mins, sizes, labels, colors) of a Boxes2D item.
 fn boxes(item: &LogItem) -> BoxesView<'_> {
     match &item.primitive {
         Primitive::Boxes2D {
@@ -56,7 +58,7 @@ fn boxes(item: &LogItem) -> BoxesView<'_> {
     }
 }
 
-/// Returns (class_id, label, color) of an AnnotationContext item.
+/// (class_id, label, color) of an AnnotationContext item.
 fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     match &item.primitive {
         Primitive::AnnotationContext {
@@ -68,34 +70,41 @@ fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     }
 }
 
-/// Colour of the single box of the bbox item for instance `id`.
-fn bbox_color(items: &[LogItem], id: u32) -> Rgba {
-    let path = format!("{ROOT}/instances/{id}/bbox");
-    let item = items
-        .iter()
-        .find(|i| i.path == path)
-        .unwrap_or_else(|| panic!("no item {path}"));
-    let (_, _, _, colors) = boxes(item);
-    assert_eq!(colors.len(), 1);
-    colors[0]
+/// Label of the single box of the only instance of a one-instance result.
+fn bbox_label_for(confidence: f32) -> String {
+    let items = segmentation_items(
+        ROOT,
+        &seg("cup", vec![instance(1, confidence, bbox(0, 0, 1, 1))]),
+    );
+    assert_eq!(items.len(), 3, "annotation, mask, bbox: {items:?}");
+    let (_, _, labels, _) = boxes(&items[2]);
+    assert_eq!(labels.len(), 1);
+    labels[0].clone()
 }
 
+/// Colour of the bbox of the only instance of a one-instance result.
+fn colour_of(prompt: &str, id: u32) -> Rgba {
+    let items = segmentation_items(
+        ROOT,
+        &seg(prompt, vec![instance(id, 0.5, bbox(0, 0, 1, 1))]),
+    );
+    boxes(&items[2]).3[0]
+}
+
+// ---------- paths ----------
+
 #[test]
-fn instance_with_mask_yields_annotation_mask_and_bbox_in_order() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(10, 20, 30, 40),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
+fn instance_yields_annotation_mask_and_bbox_under_its_prompt() {
+    let items = segmentation_items(
+        ROOT,
+        &seg("cup", vec![instance(3, 0.87, bbox(10, 20, 30, 40))]),
+    );
     assert_eq!(
         paths(&items),
         vec![
-            "camera/image/instances/3",
-            "camera/image/instances/3/mask",
-            "camera/image/instances/3/bbox",
+            "camera/image/prompts/cup/instances/3",
+            "camera/image/prompts/cup/instances/3/mask",
+            "camera/image/prompts/cup/instances/3/bbox",
         ]
     );
     assert!(matches!(
@@ -109,16 +118,158 @@ fn instance_with_mask_yields_annotation_mask_and_bbox_in_order() {
     assert!(matches!(items[2].primitive, Primitive::Boxes2D { .. }));
 }
 
+/// Path of the annotation item (= instance base path) for `prompt`, instance 3.
+fn base_path(prompt: &str) -> String {
+    let items = segmentation_items(ROOT, &seg(prompt, vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
+    items[0].path.clone()
+}
+
+#[test]
+fn prompt_name_is_escaped_outside_alnum_and_dash() {
+    let cases = [
+        ("cup", "cup"),
+        ("Cup-2", "Cup-2"),
+        ("red_cup", "red%5Fcup"),
+        ("a/b", "a%2Fb"),
+        ("50%", "50%25"),
+        ("red cup", "red%20cup"),
+        ("a.b", "a%2Eb"),
+        ("杯", "%E6%9D%AF"),
+        ("instances", "instances"),
+        ("7", "7"),
+        ("", "_"),
+        ("_", "%5F"),
+    ];
+    for (prompt, escaped) in cases {
+        assert_eq!(
+            base_path(prompt),
+            format!("{ROOT}/prompts/{escaped}/instances/3"),
+            "prompt {prompt:?}"
+        );
+    }
+}
+
+#[test]
+fn escaping_uses_upper_case_hex() {
+    // '?' = 0x3F, '|' = 0x7C, '~' = 0x7E
+    assert_eq!(
+        base_path("?|~"),
+        format!("{ROOT}/prompts/%3F%7C%7E/instances/3")
+    );
+}
+
+#[test]
+fn prompt_names_that_differ_never_share_a_path() {
+    // Pairs a naive scheme would merge: "" vs "_", "a/b" vs "a%2Fb", "a b" vs "a_b".
+    let prompts = [
+        "",
+        "_",
+        "%5F",
+        "a/b",
+        "a%2Fb",
+        "a b",
+        "a_b",
+        "a",
+        "a/instances/3",
+    ];
+    let mut seen = BTreeSet::new();
+    for p in prompts {
+        let items = segmentation_items(ROOT, &seg(p, vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
+        for item in &items {
+            assert!(
+                seen.insert(item.path.clone()),
+                "path collision on {} (prompt {p:?})",
+                item.path
+            );
+        }
+    }
+}
+
+#[test]
+fn prompt_name_containing_slash_adds_no_path_segment() {
+    let path = base_path("a/instances/3");
+    assert_eq!(
+        path.split('/').count(),
+        "camera/image/prompts/X/instances/3".split('/').count()
+    );
+}
+
+#[test]
+fn several_prompts_in_one_request_never_collide() {
+    // Same instance ids under two prompts of the same request.
+    let cup = segmentation_items(
+        ROOT,
+        &seg(
+            "cup",
+            vec![
+                instance(0, 0.9, bbox(0, 0, 1, 1)),
+                instance(1, 0.8, bbox(0, 0, 1, 1)),
+            ],
+        ),
+    );
+    let bowl = segmentation_items(
+        ROOT,
+        &seg(
+            "bowl",
+            vec![
+                instance(0, 0.7, bbox(0, 0, 1, 1)),
+                instance(1, 0.6, bbox(0, 0, 1, 1)),
+            ],
+        ),
+    );
+    let all: BTreeSet<&str> = paths(&cup).into_iter().chain(paths(&bowl)).collect();
+    assert_eq!(all.len(), cup.len() + bowl.len());
+    assert_eq!(cup.len(), 6);
+}
+
+#[test]
+fn root_is_chosen_by_caller() {
+    let items = segmentation_items("seg", &seg("cup", vec![instance(1, 0.5, bbox(0, 0, 1, 1))]));
+    assert_eq!(
+        paths(&items),
+        vec![
+            "seg/prompts/cup/instances/1",
+            "seg/prompts/cup/instances/1/mask",
+            "seg/prompts/cup/instances/1/bbox"
+        ]
+    );
+}
+
+#[test]
+fn multiple_instances_follow_input_order() {
+    let s = seg(
+        "cup",
+        vec![
+            instance(9, 0.9, bbox(0, 0, 1, 1)),
+            instance(2, 0.8, bbox(0, 0, 0, 0)),
+            instance(5, 0.7, bbox(0, 0, 1, 1)),
+        ],
+    );
+    assert_eq!(
+        paths(&segmentation_items(ROOT, &s)),
+        vec![
+            "camera/image/prompts/cup/instances/9",
+            "camera/image/prompts/cup/instances/9/mask",
+            "camera/image/prompts/cup/instances/9/bbox",
+            "camera/image/prompts/cup/instances/2",
+            "camera/image/prompts/cup/instances/2/mask",
+            "camera/image/prompts/cup/instances/5",
+            "camera/image/prompts/cup/instances/5/mask",
+            "camera/image/prompts/cup/instances/5/bbox",
+        ]
+    );
+}
+
+#[test]
+fn empty_instances_yield_empty_vec() {
+    assert!(segmentation_items(ROOT, &seg("cup", vec![])).is_empty());
+}
+
+// ---------- mask ----------
+
 #[test]
 fn segmentation_image_maps_nonzero_to_one_and_zero_to_zero() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(0, 0, 3, 2),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
+    let items = segmentation_items(ROOT, &seg("cup", vec![instance(3, 0.87, bbox(0, 0, 3, 2))]));
     match &items[1].primitive {
         Primitive::SegmentationImage {
             width,
@@ -133,286 +284,110 @@ fn segmentation_image_maps_nonzero_to_one_and_zero_to_zero() {
 }
 
 #[test]
-fn annotation_context_uses_class_one_label_text_and_instance_colour() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(0, 0, 3, 2),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
+fn mono8_0_255_mask_maps_255_to_one() {
+    let mut inst = instance(3, 0.87, bbox(0, 0, 2, 2));
+    inst.mask = Mask::from_mono8(2, 2, vec![255, 0, 0, 255]).expect("valid mask");
+    let items = segmentation_items(ROOT, &seg("cup", vec![inst]));
+    match &items[1].primitive {
+        Primitive::SegmentationImage { class_ids, .. } => assert_eq!(class_ids, &vec![1, 0, 0, 1]),
+        other => panic!("expected SegmentationImage, got {other:?}"),
+    }
+}
+
+#[test]
+fn all_zero_mask_with_all_zero_bbox_still_logs_the_mask_but_no_bbox() {
+    // vision_interfaces: an empty mask comes with bbox (0, 0, 0, 0).
+    let mut inst = instance(3, 0.87, bbox(0, 0, 0, 0));
+    inst.mask = Mask::from_mono8(3, 2, vec![0; 6]).expect("valid mask");
+    let items = segmentation_items(ROOT, &seg("cup", vec![inst]));
+    assert_eq!(
+        paths(&items),
+        vec![
+            "camera/image/prompts/cup/instances/3",
+            "camera/image/prompts/cup/instances/3/mask"
+        ]
+    );
+    match &items[1].primitive {
+        Primitive::SegmentationImage { class_ids, .. } => assert_eq!(class_ids, &vec![0; 6]),
+        other => panic!("expected SegmentationImage, got {other:?}"),
+    }
+}
+
+#[test]
+fn zero_width_or_height_bbox_yields_no_bbox_item() {
+    for (w, h) in [(0, 40), (30, 0)] {
+        let items = segmentation_items(
+            ROOT,
+            &seg("cup", vec![instance(3, 0.87, bbox(10, 20, w, h))]),
+        );
+        assert_eq!(
+            paths(&items),
+            vec![
+                "camera/image/prompts/cup/instances/3",
+                "camera/image/prompts/cup/instances/3/mask"
+            ],
+            "bbox w {w} h {h}"
+        );
+    }
+}
+
+// ---------- labels and colours ----------
+
+#[test]
+fn label_is_prompt_hash_id_and_confidence() {
+    let items = segmentation_items(
+        ROOT,
+        &seg("cup", vec![instance(3, 0.87, bbox(10, 20, 30, 40))]),
+    );
     let (class_id, label, color) = annotation(&items[0]);
     assert_eq!(class_id, 1);
-    assert_eq!(label, "cup 0.87");
-    assert_eq!(
-        color,
-        bbox_color(&items, 3),
-        "mask and bbox share the instance colour"
-    );
+    assert_eq!(label, "cup #3 0.87");
+    let (mins, sizes, labels, colors) = boxes(&items[2]);
+    assert_eq!(mins, &[[10.0, 20.0]]);
+    assert_eq!(sizes, &[[30.0, 40.0]]);
+    assert_eq!(labels, &["cup #3 0.87".to_string()]);
+    assert_eq!(colors, &[color], "mask and bbox share the instance colour");
     assert_eq!(color[3], 255, "alpha is opaque");
 }
 
 #[test]
-fn bbox_has_exactly_one_box_with_exact_mins_sizes_label() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(10, 20, 30, 40),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    let (mins, sizes, labels, colors) = boxes(&items[2]);
-    assert_eq!(mins, &[[10.0, 20.0]]);
-    assert_eq!(sizes, &[[30.0, 40.0]]);
-    assert_eq!(labels, &["cup 0.87".to_string()]);
-    assert_eq!(colors.len(), 1);
-    assert_eq!(colors[0][3], 255);
-}
-
-#[test]
-fn empty_label_falls_back_to_hash_id() {
-    let s = seg(vec![instance(
-        7,
-        "",
-        0.87,
-        bbox(1, 2, 3, 4),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(annotation(&items[0]).1, "#7 0.87");
-    assert_eq!(boxes(&items[2]).2, &["#7 0.87".to_string()]);
-}
-
-#[test]
-fn nan_confidence_is_shown_as_question_mark() {
-    let s = seg(vec![instance(
-        1,
-        "cup",
-        f32::NAN,
-        bbox(1, 2, 3, 4),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(annotation(&items[0]).1, "cup ?");
-    assert_eq!(boxes(&items[2]).2, &["cup ?".to_string()]);
-}
-
-#[test]
-fn confidence_is_rounded_to_two_decimals() {
-    let s = seg(vec![
-        instance(1, "cup", 1.0, bbox(0, 0, 1, 1), None),
-        instance(2, "box", 0.5, bbox(0, 0, 1, 1), None),
-    ]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(boxes(&items[0]).2, &["cup 1.00".to_string()]);
-    assert_eq!(boxes(&items[1]).2, &["box 0.50".to_string()]);
-}
-
-#[test]
-fn mask_none_yields_only_bbox_item() {
-    let s = seg(vec![instance(4, "bowl", 0.5, bbox(5, 6, 7, 8), None)]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(paths(&items), vec!["camera/image/instances/4/bbox"]);
-    let (mins, sizes, labels, _) = boxes(&items[0]);
-    assert_eq!(mins, &[[5.0, 6.0]]);
-    assert_eq!(sizes, &[[7.0, 8.0]]);
-    assert_eq!(labels, &["bowl 0.50".to_string()]);
-}
-
-#[test]
-fn empty_instances_yield_empty_vec() {
-    assert!(segmentation_items(ROOT, &seg(vec![])).is_empty());
-}
-
-#[test]
-fn multiple_instances_follow_input_order() {
-    let s = seg(vec![
-        instance(9, "cup", 0.9, bbox(0, 0, 1, 1), Some(small_mask())),
-        instance(2, "box", 0.8, bbox(0, 0, 1, 1), None),
-        instance(5, "can", 0.7, bbox(0, 0, 1, 1), Some(small_mask())),
-    ]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(
-        paths(&items),
-        vec![
-            "camera/image/instances/9",
-            "camera/image/instances/9/mask",
-            "camera/image/instances/9/bbox",
-            "camera/image/instances/2/bbox",
-            "camera/image/instances/5",
-            "camera/image/instances/5/mask",
-            "camera/image/instances/5/bbox",
-        ]
+fn label_keeps_the_raw_prompt_name_not_the_escaped_one() {
+    let items = segmentation_items(
+        ROOT,
+        &seg("red_cup/a", vec![instance(2, 0.5, bbox(0, 0, 1, 1))]),
     );
+    assert_eq!(annotation(&items[0]).1, "red_cup/a #2 0.50");
 }
 
 #[test]
-fn root_is_chosen_by_caller() {
-    let s = seg(vec![instance(1, "cup", 0.5, bbox(0, 0, 1, 1), None)]);
-    assert_eq!(
-        paths(&segmentation_items("seg", &s)),
-        vec!["seg/instances/1/bbox"]
+fn confidence_formatting_rules_are_kept() {
+    assert_eq!(bbox_label_for(1.0), "cup #1 1.00");
+    assert_eq!(bbox_label_for(0.5), "cup #1 0.50");
+    assert_eq!(bbox_label_for(f32::NAN), "cup #1 ?");
+    assert_eq!(bbox_label_for(f32::INFINITY), "cup #1 ?");
+    assert_eq!(bbox_label_for(f32::NEG_INFINITY), "cup #1 ?");
+    assert_eq!(bbox_label_for(-0.5), "cup #1 -0.50");
+    assert_eq!(bbox_label_for(1.7), "cup #1 1.70");
+    assert_eq!(bbox_label_for(-0.004), "cup #1 0.00");
+}
+
+#[test]
+fn same_prompt_and_id_get_same_colour_across_calls() {
+    assert_eq!(colour_of("cup", 3), colour_of("cup", 3));
+    let other_call = segmentation_items(
+        ROOT,
+        &seg(
+            "cup",
+            vec![
+                instance(9, 0.1, bbox(0, 0, 1, 1)),
+                instance(3, 0.2, bbox(5, 5, 2, 2)),
+            ],
+        ),
     );
+    assert_eq!(annotation(&other_call[3]).2, colour_of("cup", 3));
 }
 
 #[test]
-fn same_id_gets_same_colour_across_calls() {
-    let a = seg(vec![instance(3, "cup", 0.9, bbox(0, 0, 1, 1), None)]);
-    let b = seg(vec![instance(
-        3,
-        "other",
-        0.1,
-        bbox(5, 5, 2, 2),
-        Some(small_mask()),
-    )]);
-    let ia = segmentation_items(ROOT, &a);
-    let ib = segmentation_items(ROOT, &b);
-    assert_eq!(bbox_color(&ia, 3), bbox_color(&ib, 3));
-    assert_eq!(annotation(&ib[0]).2, bbox_color(&ia, 3));
-}
-
-#[test]
-fn consecutive_ids_get_distinct_colours() {
-    // Within the palette, adjacent ids must differ (palette[id % len], len >= 2).
-    let s = seg(vec![
-        instance(0, "a", 0.5, bbox(0, 0, 1, 1), None),
-        instance(1, "b", 0.5, bbox(0, 0, 1, 1), None),
-    ]);
-    let items = segmentation_items(ROOT, &s);
-    assert_ne!(bbox_color(&items, 0), bbox_color(&items, 1));
-}
-
-// --- Round 2 edge cases (lead decision, [暫定]) ---
-
-/// Label text of the single bbox item produced for one mask-less instance.
-fn bbox_label_for(confidence: f32) -> String {
-    let s = seg(vec![instance(1, "cup", confidence, bbox(0, 0, 1, 1), None)]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(items.len(), 1, "expected only the bbox item: {items:?}");
-    let (_, _, labels, _) = boxes(&items[0]);
-    assert_eq!(labels.len(), 1);
-    labels[0].clone()
-}
-
-#[test]
-fn positive_infinite_confidence_is_shown_as_question_mark() {
-    assert_eq!(bbox_label_for(f32::INFINITY), "cup ?");
-}
-
-#[test]
-fn negative_infinite_confidence_is_shown_as_question_mark() {
-    assert_eq!(bbox_label_for(f32::NEG_INFINITY), "cup ?");
-}
-
-#[test]
-fn infinite_confidence_annotation_label_is_question_mark_too() {
-    let s = seg(vec![instance(
-        2,
-        "cup",
-        f32::INFINITY,
-        bbox(0, 0, 3, 2),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(annotation(&items[0]).1, "cup ?");
-}
-
-#[test]
-fn out_of_range_finite_confidence_is_shown_unclamped() {
-    // No clamping: upstream errors must stay visible.
-    assert_eq!(bbox_label_for(-0.5), "cup -0.50");
-    assert_eq!(bbox_label_for(1.7), "cup 1.70");
-}
-
-#[test]
-fn zero_width_bbox_with_mask_yields_mask_items_but_no_bbox() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(10, 20, 0, 40),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(
-        paths(&items),
-        vec!["camera/image/instances/3", "camera/image/instances/3/mask"]
-    );
-    assert!(matches!(
-        items[0].primitive,
-        Primitive::AnnotationContext { .. }
-    ));
-    assert!(matches!(
-        items[1].primitive,
-        Primitive::SegmentationImage { .. }
-    ));
-}
-
-#[test]
-fn zero_height_bbox_with_mask_yields_mask_items_but_no_bbox() {
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(10, 20, 30, 0),
-        Some(small_mask()),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(
-        paths(&items),
-        vec!["camera/image/instances/3", "camera/image/instances/3/mask"]
-    );
-}
-
-#[test]
-fn all_zero_bbox_with_mask_yields_mask_items_but_no_bbox() {
-    // vision_interfaces: an empty mask comes with bbox (0, 0, 0, 0).
-    let empty_mask = Mask::from_mono8(3, 2, vec![0; 6]).expect("valid mask");
-    let s = seg(vec![instance(
-        3,
-        "cup",
-        0.87,
-        bbox(0, 0, 0, 0),
-        Some(empty_mask),
-    )]);
-    let items = segmentation_items(ROOT, &s);
-    assert_eq!(
-        paths(&items),
-        vec!["camera/image/instances/3", "camera/image/instances/3/mask"]
-    );
-}
-
-#[test]
-fn zero_area_bbox_without_mask_yields_no_items() {
-    let s = seg(vec![
-        instance(3, "cup", 0.87, bbox(0, 0, 0, 0), None),
-        instance(4, "box", 0.5, bbox(5, 5, 0, 7), None),
-    ]);
-    assert!(segmentation_items(ROOT, &s).is_empty());
-}
-
-#[test]
-fn zero_area_instance_does_not_disturb_neighbours_order() {
-    let s = seg(vec![
-        instance(1, "a", 0.5, bbox(0, 0, 1, 1), None),
-        instance(2, "b", 0.5, bbox(0, 0, 0, 0), None),
-        instance(3, "c", 0.5, bbox(0, 0, 1, 1), None),
-    ]);
-    assert_eq!(
-        paths(&segmentation_items(ROOT, &s)),
-        vec![
-            "camera/image/instances/1/bbox",
-            "camera/image/instances/3/bbox"
-        ]
-    );
-}
-
-// --- Cycle 8 rule 5 [暫定] ---
-
-#[test]
-fn confidence_rounding_to_zero_prints_without_minus_sign() {
-    assert_eq!(bbox_label_for(-0.00001), "cup 0.00");
-    assert_eq!(bbox_label_for(-0.004), "cup 0.00");
+fn consecutive_ids_of_one_prompt_get_distinct_colours() {
+    assert_ne!(colour_of("cup", 0), colour_of("cup", 1));
 }

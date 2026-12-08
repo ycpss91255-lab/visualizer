@@ -49,7 +49,7 @@ fn frame() -> Frame {
         request_id: "req-1".to_string(),
         stamp_ns: 1,
         frame_id: "camera_color_optical_frame".to_string(),
-        image: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
+        color: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
     }
 }
 
@@ -57,10 +57,10 @@ fn segmentation() -> Segmentation {
     let mask = Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask");
     Segmentation {
         request_id: "req-1".to_string(),
+        prompt_name: "cup".into(),
         instances: vec![
             Instance {
-                id: 3,
-                label: "cup".into(),
+                instance_id: 3,
                 confidence: 0.87,
                 bbox: BBox {
                     x: 10,
@@ -68,11 +68,10 @@ fn segmentation() -> Segmentation {
                     w: 30,
                     h: 40,
                 },
-                mask: Some(mask),
+                mask,
             },
             Instance {
-                id: 4,
-                label: "bowl".into(),
+                instance_id: 4,
                 confidence: 0.5,
                 bbox: BBox {
                     x: 1,
@@ -80,7 +79,7 @@ fn segmentation() -> Segmentation {
                     w: 3,
                     h: 5,
                 },
-                mask: None,
+                mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
             },
         ],
     }
@@ -126,8 +125,8 @@ fn logged_entity_paths_equal_item_paths() {
         .map(|c| c.entity_path().clone())
         .collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: 1 image + (annotation, mask, bbox) + bbox = 5 distinct paths.
-    assert_eq!(expected.len(), 5);
+    // Sanity on the fixture: 1 image + 2 x (annotation, mask, bbox) = 7 distinct paths.
+    assert_eq!(expected.len(), 7);
 }
 
 #[test]
@@ -146,7 +145,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     let items = segmentation_items(ROOT, &segmentation());
     let bbox_item = items
         .iter()
-        .find(|i| i.path == "camera/image/instances/3/bbox")
+        .find(|i| i.path == "camera/image/prompts/cup/instances/3/bbox")
         .expect("bbox item");
     let colour = match &bbox_item.primitive {
         visualizer_core::scene::Primitive::Boxes2D { colors, .. } => colors[0],
@@ -160,7 +159,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     let chunk = &chunks[0];
     assert_eq!(
         chunk.entity_path(),
-        &EntityPath::from("camera/image/instances/3/bbox")
+        &EntityPath::from("camera/image/prompts/cup/instances/3/bbox")
     );
 
     let centers: Vec<[f32; 2]> = chunk
@@ -186,7 +185,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
 
     assert_eq!(centers, vec![[25.0, 40.0]]);
     assert_eq!(half_sizes, vec![[15.0, 20.0]]);
-    assert_eq!(labels, vec!["cup 0.87".to_string()]);
+    assert_eq!(labels, vec!["cup #3 0.87".to_string()]);
     assert_eq!(colours, vec![colour]);
 }
 

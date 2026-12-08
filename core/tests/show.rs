@@ -59,16 +59,16 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         request_id: req(),
         stamp_ns: 1,
         frame_id: "camera_color_optical_frame".into(),
-        image: ColorImage::new(2, 1, PixelFormat::Rgb8, vec![1, 2, 3, 4, 5, 6]).unwrap(),
+        color: ColorImage::new(2, 1, PixelFormat::Rgb8, vec![1, 2, 3, 4, 5, 6]).unwrap(),
     };
     push(frame_items("camera/image", &frame), &[K::Image]);
 
     let seg = Segmentation {
         request_id: req(),
+        prompt_name: "cup".into(),
         instances: vec![
             Instance {
-                id: 3,
-                label: "cup".into(),
+                instance_id: 3,
                 confidence: 0.9,
                 bbox: BBox {
                     x: 0,
@@ -76,11 +76,10 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
                     w: 2,
                     h: 1,
                 },
-                mask: Some(Mask::from_mono8(2, 1, vec![0, 1]).unwrap()),
+                mask: Mask::from_mono8(2, 1, vec![0, 1]).unwrap(),
             },
             Instance {
-                id: 4,
-                label: "box".into(),
+                instance_id: 4,
                 confidence: 0.5,
                 bbox: BBox {
                     x: 0,
@@ -88,14 +87,14 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
                     w: 1,
                     h: 1,
                 },
-                mask: None,
+                mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
             },
         ],
     };
-    // instances/3 (AnnotationContext), instances/3/mask, instances/3/bbox, instances/4/bbox
+    // prompts/cup/instances/3 (AnnotationContext), .../3/mask, .../3/bbox, then the same for 4
     push(
         segmentation_items("camera/image", &seg),
-        &[K::Mask, K::Mask, K::Box, K::Box],
+        &[K::Mask, K::Mask, K::Box, K::Mask, K::Mask, K::Box],
     );
 
     let cmp = MaskComparison {
@@ -252,6 +251,58 @@ fn kind_of_unknown_path_is_none() {
         },
     };
     assert_eq!(kind_of(&other), None);
+}
+
+/// Cycle 14: prompt names that look like path segments must not confuse `kind_of`.
+#[test]
+fn kind_of_classifies_instance_items_for_any_prompt_name() {
+    let tricky = [
+        "cup",
+        "",
+        "_",
+        "a/b",
+        "instances",
+        "instances/3",
+        "x/instances/7/mask",
+        "mask",
+        "bbox",
+        "7",
+        "3-4",
+        "objects",
+        "comparisons",
+        "50%",
+        "red cup",
+        "杯",
+    ];
+    for prompt in tricky {
+        let seg = Segmentation {
+            request_id: req(),
+            prompt_name: prompt.to_string(),
+            instances: vec![Instance {
+                instance_id: 3,
+                confidence: 0.9,
+                bbox: BBox {
+                    x: 0,
+                    y: 0,
+                    w: 1,
+                    h: 1,
+                },
+                mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
+            }],
+        };
+        let items = segmentation_items("camera/image", &seg);
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Some(ItemKind::Mask),
+                Some(ItemKind::Mask),
+                Some(ItemKind::Box)
+            ],
+            "prompt {prompt:?}: paths {:?}",
+            paths(&items)
+        );
+    }
 }
 
 // ---------- filter_items ----------

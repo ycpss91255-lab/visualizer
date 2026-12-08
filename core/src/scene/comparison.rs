@@ -7,13 +7,20 @@ use crate::{MaskComparison, Point2};
 /// Per comparison, in input order: centroids + link (only if `centroid` is Some with finite points),
 /// then summary (only if at least one metric is provided).
 pub fn comparison_items(root: &str, comparisons: &[MaskComparison]) -> Vec<LogItem> {
-    comparisons.iter().flat_map(|cmp| single_comparison_items(root, cmp)).collect()
+    comparisons
+        .iter()
+        .flat_map(|cmp| single_comparison_items(root, cmp))
+        .collect()
 }
 
 fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
     let base = paths::comparison(root, cmp.a_id, cmp.b_id);
     let mut items = Vec::with_capacity(3);
-    if let Some((c, a, b)) = cmp.centroid.as_ref().and_then(|c| Some((c, point(&c.a)?, point(&c.b)?))) {
+    if let Some((c, a, b)) = cmp
+        .centroid
+        .as_ref()
+        .and_then(|c| Some((c, point(&c.a)?, point(&c.b)?)))
+    {
         items.push(LogItem::new(
             paths::child(&base, "centroids"),
             Primitive::Points2D {
@@ -24,12 +31,19 @@ fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
         ));
         items.push(LogItem::new(
             paths::child(&base, "link"),
-            Primitive::LineStrips2D { strips: vec![vec![a, b]], labels: vec![px_text(c.distance)], colors: vec![] },
+            Primitive::LineStrips2D {
+                strips: vec![vec![a, b]],
+                labels: vec![px_text(c.distance)],
+                colors: vec![],
+            },
         ));
     }
     let summary = summary_text(cmp);
     if !summary.is_empty() {
-        items.push(LogItem::new(paths::child(&base, "summary"), Primitive::TextDocument { text: summary }));
+        items.push(LogItem::new(
+            paths::child(&base, "summary"),
+            Primitive::TextDocument { text: summary },
+        ));
     }
     items
 }

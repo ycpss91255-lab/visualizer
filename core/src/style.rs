@@ -49,13 +49,20 @@ pub fn id_text(id: u32) -> String {
 
 /// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; non-finite confidence (NaN, ±inf) → `"?"`; finite values unclamped.
 pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
-    let name = if label.is_empty() { id_text(id) } else { label.to_string() };
+    let name = if label.is_empty() {
+        id_text(id)
+    } else {
+        label.to_string()
+    };
     format!("{name} {}", fixed_text(f64::from(confidence), 2))
 }
 
 /// Centroid labels of a mask comparison: `["A #{a_id}", "B #{b_id}"]`.
 pub fn comparison_point_labels(a_id: u32, b_id: u32) -> [String; 2] {
-    [format!("A {}", id_text(a_id)), format!("B {}", id_text(b_id))]
+    [
+        format!("A {}", id_text(a_id)),
+        format!("B {}", id_text(b_id)),
+    ]
 }
 
 /// Pixel distance: `"{value:.1} px"`, `"? px"` when non-finite.
@@ -95,7 +102,10 @@ pub struct Style3D {
 impl Style3D {
     /// Both fields must be finite and > 0; otherwise the error names the first bad field.
     pub fn validate(&self) -> Result<(), StyleError> {
-        for (field, value) in [("plane_half_size", self.plane_half_size), ("axis_length", self.axis_length)] {
+        for (field, value) in [
+            ("plane_half_size", self.plane_half_size),
+            ("axis_length", self.axis_length),
+        ] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(StyleError { field, value });
             }
@@ -113,7 +123,11 @@ pub struct StyleError {
 
 impl std::fmt::Display for StyleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "style {} must be finite and > 0, got {}", self.field, self.value)
+        write!(
+            f,
+            "style {} must be finite and > 0, got {}",
+            self.field, self.value
+        )
     }
 }
 

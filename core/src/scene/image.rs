@@ -24,7 +24,10 @@ pub fn frame_items(root: &str, frame: &Frame) -> Vec<LogItem> {
 /// Per instance, in input order: annotation context + mask (only if a mask is present),
 /// then bbox (only if its area is nonzero).
 pub fn segmentation_items(root: &str, seg: &Segmentation) -> Vec<LogItem> {
-    seg.instances.iter().flat_map(|inst| instance_items(root, inst)).collect()
+    seg.instances
+        .iter()
+        .flat_map(|inst| instance_items(root, inst))
+        .collect()
 }
 
 fn instance_items(root: &str, inst: &Instance) -> Vec<LogItem> {
@@ -35,13 +38,23 @@ fn instance_items(root: &str, inst: &Instance) -> Vec<LogItem> {
     if let Some(mask) = &inst.mask {
         items.push(LogItem::new(
             base.clone(),
-            Primitive::AnnotationContext { class_id: INSTANCE_CLASS_ID.into(), label: label.clone(), color },
+            Primitive::AnnotationContext {
+                class_id: INSTANCE_CLASS_ID.into(),
+                label: label.clone(),
+                color,
+            },
         ));
-        items.push(LogItem::new(paths::child(&base, "mask"), segmentation_image(mask)));
+        items.push(LogItem::new(
+            paths::child(&base, "mask"),
+            segmentation_image(mask),
+        ));
     }
     // Zero-area bbox (an empty mask has an all-zero bbox): nothing to draw.
     if inst.bbox.w != 0 && inst.bbox.h != 0 {
-        items.push(LogItem::new(paths::child(&base, "bbox"), boxes_2d(&inst.bbox, label, color)));
+        items.push(LogItem::new(
+            paths::child(&base, "bbox"),
+            boxes_2d(&inst.bbox, label, color),
+        ));
     }
     items
 }
@@ -50,7 +63,11 @@ fn segmentation_image(mask: &Mask) -> Primitive {
     Primitive::SegmentationImage {
         width: mask.width(),
         height: mask.height(),
-        class_ids: mask.data().iter().map(|&v| if v != 0 { INSTANCE_CLASS_ID } else { 0 }).collect(),
+        class_ids: mask
+            .data()
+            .iter()
+            .map(|&v| if v != 0 { INSTANCE_CLASS_ID } else { 0 })
+            .collect(),
     }
 }
 

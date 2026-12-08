@@ -6,7 +6,10 @@ use std::fmt;
 use std::net::TcpListener;
 
 use rerun::web_viewer::WebViewerConfig;
-use rerun::{ApplicationId, MemoryLimit, RecordingStream, RecordingStreamBuilder, RecordingStreamError, ServerOptions};
+use rerun::{
+    ApplicationId, MemoryLimit, RecordingStream, RecordingStreamBuilder, RecordingStreamError,
+    ServerOptions,
+};
 
 /// Server settings. No `Default` (D50): values come from parameters; README documents defaults.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +33,12 @@ pub fn grpc_url(cfg: &ServeConfig) -> String {
 
 /// `http://{public_host}:{web_port}/?url={percent-encoded grpc_url}`
 pub fn viewer_url(cfg: &ServeConfig) -> String {
-    format!("http://{}:{}/?url={}", cfg.public_host, cfg.web_port, percent_encode(&grpc_url(cfg)))
+    format!(
+        "http://{}:{}/?url={}",
+        cfg.public_host,
+        cfg.web_port,
+        percent_encode(&grpc_url(cfg))
+    )
 }
 
 /// Percent-encodes every byte except ASCII alphanumerics and `-._~` (RFC 3986 unreserved).
@@ -65,8 +73,12 @@ impl fmt::Display for ServeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ServeError::AppId(reason) => write!(f, "invalid app_id: {reason}"),
-            ServeError::MemoryLimit { value, reason } => write!(f, "invalid memory_limit {value:?}: {reason}"),
-            ServeError::GrpcPort { port, source } => write!(f, "cannot bind gRPC port {port}: {source}"),
+            ServeError::MemoryLimit { value, reason } => {
+                write!(f, "invalid memory_limit {value:?}: {reason}")
+            }
+            ServeError::GrpcPort { port, source } => {
+                write!(f, "cannot bind gRPC port {port}: {source}")
+            }
             ServeError::WebViewer(reason) => write!(f, "cannot start web viewer: {reason}"),
             ServeError::Grpc(source) => write!(f, "cannot start gRPC server: {source}"),
         }
@@ -78,7 +90,9 @@ impl std::error::Error for ServeError {
         match self {
             ServeError::GrpcPort { source, .. } => Some(source),
             ServeError::Grpc(source) => Some(source),
-            ServeError::AppId(_) | ServeError::MemoryLimit { .. } | ServeError::WebViewer(_) => None,
+            ServeError::AppId(_) | ServeError::MemoryLimit { .. } | ServeError::WebViewer(_) => {
+                None
+            }
         }
     }
 }
@@ -100,13 +114,20 @@ impl Server {
 /// Starts the web viewer and the gRPC data server.
 pub fn start(app_id: &str, cfg: &ServeConfig) -> Result<Server, ServeError> {
     let app_id = ApplicationId::try_new(app_id).map_err(|e| ServeError::AppId(e.to_string()))?;
-    let memory_limit = MemoryLimit::parse(&cfg.memory_limit)
-        .map_err(|e| ServeError::MemoryLimit { value: cfg.memory_limit.clone(), reason: e.to_string() })?;
+    let memory_limit =
+        MemoryLimit::parse(&cfg.memory_limit).map_err(|e| ServeError::MemoryLimit {
+            value: cfg.memory_limit.clone(),
+            reason: e.to_string(),
+        })?;
 
     // rerun's gRPC sink binds in a background thread and only logs a bind failure, so probe the port here.
     // Small race: the port is released before rerun binds it; acceptable for a fixed, configured port.
-    TcpListener::bind((cfg.bind_ip.as_str(), cfg.grpc_port))
-        .map_err(|source| ServeError::GrpcPort { port: cfg.grpc_port, source })?;
+    TcpListener::bind((cfg.bind_ip.as_str(), cfg.grpc_port)).map_err(|source| {
+        ServeError::GrpcPort {
+            port: cfg.grpc_port,
+            source,
+        }
+    })?;
 
     // Binds synchronously: a taken web port is reported here.
     let web_viewer = rerun::serve_web_viewer(WebViewerConfig {
@@ -129,5 +150,8 @@ pub fn start(app_id: &str, cfg: &ServeConfig) -> Result<Server, ServeError> {
         .serve_grpc_opts(cfg.bind_ip.clone(), cfg.grpc_port, server_options)
         .map_err(ServeError::Grpc)?;
 
-    Ok(Server { recording, _web_viewer: Box::new(web_viewer) })
+    Ok(Server {
+        recording,
+        _web_viewer: Box::new(web_viewer),
+    })
 }

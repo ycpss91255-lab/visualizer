@@ -44,7 +44,12 @@ impl fmt::Display for InputError {
 impl std::error::Error for InputError {}
 
 /// Checks `actual == width * height * channels`, using checked arithmetic.
-fn check_data_len(width: u32, height: u32, channels: usize, actual: usize) -> Result<(), InputError> {
+fn check_data_len(
+    width: u32,
+    height: u32,
+    channels: usize,
+    actual: usize,
+) -> Result<(), InputError> {
     let expected = usize::try_from(width)
         .ok()
         .zip(usize::try_from(height).ok())
@@ -69,9 +74,19 @@ pub struct ColorImage {
 
 impl ColorImage {
     /// Fails unless `data.len() == width * height * channels(format)`.
-    pub fn new(width: u32, height: u32, format: PixelFormat, data: Vec<u8>) -> Result<Self, InputError> {
+    pub fn new(
+        width: u32,
+        height: u32,
+        format: PixelFormat,
+        data: Vec<u8>,
+    ) -> Result<Self, InputError> {
         check_data_len(width, height, format.channels(), data.len())?;
-        Ok(Self { width, height, format, data })
+        Ok(Self {
+            width,
+            height,
+            format,
+            data,
+        })
     }
 
     pub fn width(&self) -> u32 {
@@ -103,7 +118,11 @@ impl Mask {
     /// Fails unless `data.len() == width * height`.
     pub fn from_mono8(width: u32, height: u32, data: Vec<u8>) -> Result<Self, InputError> {
         check_data_len(width, height, 1, data.len())?;
-        Ok(Self { width, height, data })
+        Ok(Self {
+            width,
+            height,
+            data,
+        })
     }
 
     pub fn width(&self) -> u32 {

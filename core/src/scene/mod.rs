@@ -51,25 +51,64 @@ impl From<PixelFormat> for ColorModel {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Primitive {
     /// Image bytes passed through unchanged.
-    Image { width: u32, height: u32, color_model: ColorModel, data: Vec<u8> },
+    Image {
+        width: u32,
+        height: u32,
+        color_model: ColorModel,
+        data: Vec<u8>,
+    },
     /// 0 = background, 1 = this instance.
-    SegmentationImage { width: u32, height: u32, class_ids: Vec<u8> },
+    SegmentationImage {
+        width: u32,
+        height: u32,
+        class_ids: Vec<u8>,
+    },
     /// Colours/labels the `SegmentationImage` below it.
-    AnnotationContext { class_id: u16, label: String, color: Rgba },
+    AnnotationContext {
+        class_id: u16,
+        label: String,
+        color: Rgba,
+    },
     /// One entry per box; pixel coordinates, origin top-left.
-    Boxes2D { mins: Vec<[f32; 2]>, sizes: Vec<[f32; 2]>, labels: Vec<String>, colors: Vec<Rgba> },
+    Boxes2D {
+        mins: Vec<[f32; 2]>,
+        sizes: Vec<[f32; 2]>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
     /// One entry per point; pixel coordinates.
-    Points2D { positions: Vec<[f32; 2]>, labels: Vec<String>, colors: Vec<Rgba> },
+    Points2D {
+        positions: Vec<[f32; 2]>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
     /// One entry per strip; pixel coordinates.
-    LineStrips2D { strips: Vec<Vec<[f32; 2]>>, labels: Vec<String>, colors: Vec<Rgba> },
+    LineStrips2D {
+        strips: Vec<Vec<[f32; 2]>>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
     /// Plain text.
     TextDocument { text: String },
     /// One entry per point; metres, camera optical frame.
-    Points3D { positions: Vec<[f32; 3]>, labels: Vec<String>, colors: Vec<Rgba> },
+    Points3D {
+        positions: Vec<[f32; 3]>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
     /// One entry per strip; metres.
-    LineStrips3D { strips: Vec<Vec<[f32; 3]>>, labels: Vec<String>, colors: Vec<Rgba> },
+    LineStrips3D {
+        strips: Vec<Vec<[f32; 3]>>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
     /// One entry per arrow (`origins[i]` + `vectors[i]`); metres.
-    Arrows3D { origins: Vec<[f32; 3]>, vectors: Vec<[f32; 3]>, labels: Vec<String>, colors: Vec<Rgba> },
+    Arrows3D {
+        origins: Vec<[f32; 3]>,
+        vectors: Vec<[f32; 3]>,
+        labels: Vec<String>,
+        colors: Vec<Rgba>,
+    },
 }
 
 impl LogItem {

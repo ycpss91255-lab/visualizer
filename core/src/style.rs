@@ -68,12 +68,16 @@ pub fn metres_text(value: f64) -> String {
     format!("{} m", fixed_text(value, 3))
 }
 
-/// `value` with `decimals` decimals, or `?` when non-finite.
+/// `value` with `decimals` decimals, or `?` when non-finite. Values that round to zero print without
+/// a minus sign (`-0.00001` → `0.0`).
 pub fn fixed_text(value: f64, decimals: usize) -> String {
-    if value.is_finite() {
-        format!("{value:.decimals$}")
-    } else {
-        "?".to_string()
+    if !value.is_finite() {
+        return "?".to_string();
+    }
+    let text = format!("{value:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(magnitude) if magnitude.chars().all(|c| c == '0' || c == '.') => magnitude.to_string(),
+        _ => text,
     }
 }
 
@@ -87,3 +91,30 @@ pub struct Style3D {
     /// Length of pose axes and of the plane normal arrow.
     pub axis_length: f32,
 }
+
+impl Style3D {
+    /// Both fields must be finite and > 0; otherwise the error names the first bad field.
+    pub fn validate(&self) -> Result<(), StyleError> {
+        for (field, value) in [("plane_half_size", self.plane_half_size), ("axis_length", self.axis_length)] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(StyleError { field, value });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A `Style3D` field is not a finite positive number.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleError {
+    field: &'static str,
+    value: f32,
+}
+
+impl std::fmt::Display for StyleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "style {} must be finite and > 0, got {}", self.field, self.value)
+    }
+}
+
+impl std::error::Error for StyleError {}

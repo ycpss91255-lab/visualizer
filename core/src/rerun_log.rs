@@ -41,14 +41,21 @@ pub fn log_items(rec: &RecordingStream, items: &[LogItem]) -> Result<(), LogErro
 }
 
 /// Appends the shared `labels` / `colors` fields to an archetype builder, identically for every variant
-/// that has them (empty vectors are passed through as empty batches).
+/// that has them. An empty vector sends no component at all (Rerun then uses its defaults).
 macro_rules! with_labels_and_colors {
-    ($archetype:expr, $labels:expr, $colors:expr) => {
-        $archetype.with_labels($labels.iter().map(String::as_str)).with_colors($colors.iter().copied())
-    };
+    ($archetype:expr, $labels:expr, $colors:expr) => {{
+        let mut archetype = $archetype;
+        if !$labels.is_empty() {
+            archetype = archetype.with_labels($labels.iter().map(String::as_str));
+        }
+        if !$colors.is_empty() {
+            archetype = archetype.with_colors($colors.iter().copied());
+        }
+        archetype
+    }};
 }
 
-/// One `rec.log` call per item; every field of the `Primitive` is sent.
+/// One `rec.log` call per item; every non-empty field of the `Primitive` is sent.
 fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStreamError> {
     let path = item.path.as_str();
     match &item.primitive {

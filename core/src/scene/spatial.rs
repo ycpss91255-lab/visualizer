@@ -16,19 +16,20 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
     let base = paths::object(root, obj.id);
     let color = instance_color(obj.id);
     let mut items = Vec::with_capacity(4);
-    if !obj.points.is_empty() {
+    let points: Vec<[f32; 3]> = obj.points.iter().copied().filter(|p| p.iter().all(|c| c.is_finite())).collect();
+    if !points.is_empty() {
         items.push(LogItem::new(
             paths::child(&base, "points"),
-            Primitive::Points3D { positions: obj.points.clone(), labels: vec![], colors: vec![color] },
+            Primitive::Points3D { positions: points, labels: vec![], colors: vec![color] },
         ));
     }
+    // Non-finite center → no center item and no plane items (the plane patch is placed around it).
+    let Some(center) = vec3::to_finite_f32(obj.center) else {
+        return items;
+    };
     items.push(LogItem::new(
         paths::child(&base, "center"),
-        Primitive::Points3D {
-            positions: vec![vec3::to_f32(obj.center)],
-            labels: vec![id_text(obj.id)],
-            colors: vec![color],
-        },
+        Primitive::Points3D { positions: vec![center], labels: vec![id_text(obj.id)], colors: vec![color] },
     ));
     if let Some(plane) = &obj.plane {
         items.extend(plane_items(&base, plane, obj.center, color, style));
@@ -37,11 +38,14 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
 }
 
 /// Square patch outline centred on `center` projected onto the plane, plus the normal arrow.
-/// Degenerate plane (zero / non-finite normal) → no items.
+/// Degenerate plane (zero / non-finite normal, non-finite d) → no items.
 fn plane_items(base: &str, plane: &Plane, center: Vec3, color: Rgba, style: &Style3D) -> Vec<LogItem> {
     let Some((n, len)) = vec3::normalize_with_norm(plane.normal) else {
         return vec![];
     };
+    if !plane.d.is_finite() {
+        return vec![];
+    }
     let d = plane.d / len;
     let c = vec3::sub(center, vec3::scale(n, vec3::dot(n, center) + d));
     let (u, v) = plane_basis(n);
@@ -88,20 +92,22 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
         .collect()
 }
 
-/// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite quaternion.
+/// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite
+/// quaternion or a non-finite position.
 fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
+    let origin = vec3::to_finite_f32(pose.position)?;
     let axes = vec3::quat_axes(pose.orientation)?;
     let length = f64::from(style.axis_length);
     Some(Primitive::Arrows3D {
-        origins: vec![vec3::to_f32(pose.position); 3],
+        origins: vec![origin; 3],
         vectors: axes.iter().map(|&a| vec3::to_f32(vec3::scale(a, length))).collect(),
         labels: AXIS_LABELS.map(String::from).to_vec(),
         colors: colors.to_vec(),
     })
 }
 
-/// Per comparison, in input order: target axes, actual axes (each omitted if its quaternion is invalid),
-/// offset line, summary.
+/// Per comparison, in input order: target axes, actual axes (each omitted if its pose is invalid),
+/// offset line (omitted if either position is non-finite), summary.
 pub fn pose_comparison_items(root: &str, comparisons: &[PoseComparison], style: &Style3D) -> Vec<LogItem> {
     comparisons.iter().flat_map(|cmp| single_pose_comparison_items(root, cmp, style)).collect()
 }
@@ -115,14 +121,18 @@ fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3
     if let Some(primitive) = pose_axes(&cmp.actual, style, AXIS_COLORS) {
         items.push(LogItem::new(paths::child(&base, "actual"), primitive));
     }
-    items.push(LogItem::new(
-        paths::child(&base, "offset"),
-        Primitive::LineStrips3D {
-            strips: vec![vec![vec3::to_f32(cmp.target.position), vec3::to_f32(cmp.actual.position)]],
-            labels: vec![metres_text(cmp.distance)],
-            colors: vec![POSE_OFFSET_COLOR],
-        },
-    ));
+    if let (Some(target), Some(actual)) =
+        (vec3::to_finite_f32(cmp.target.position), vec3::to_finite_f32(cmp.actual.position))
+    {
+        items.push(LogItem::new(
+            paths::child(&base, "offset"),
+            Primitive::LineStrips3D {
+                strips: vec![vec![target, actual]],
+                labels: vec![metres_text(cmp.distance)],
+                colors: vec![POSE_OFFSET_COLOR],
+            },
+        ));
+    }
     let summary = format!(
         "dx: {}\ndy: {}\ndz: {}\ndistance: {}",
         metres_text(cmp.dx),

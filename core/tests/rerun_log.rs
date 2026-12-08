@@ -1,0 +1,537 @@
+//! Tests for the Rerun mapping layer (`rerun_log::log_items`), using an in-memory recording sink.
+//!
+//! The memory sink is read back by decoding each `LogMsg::ArrowMsg` into a `Chunk`
+//! (rerun 0.45.0: `MemorySinkStorage::take`, `Chunk::from_arrow_msg`, `Chunk::iter_component`).
+
+use std::collections::BTreeSet;
+
+use rerun::archetypes::{Arrows3D, Boxes2D, LineStrips2D, LineStrips3D, Points2D, Points3D};
+use rerun::components::{Color, HalfSize2D, Position2D, Text};
+use rerun::log::{Chunk, LogMsg};
+use rerun::{EntityPath, RecordingStream, RecordingStreamBuilder};
+use visualizer_core::rerun_log::{log_items, log_items_at, LogError};
+use visualizer_core::scene::{
+    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
+    segmentation_items, LogItem, Primitive,
+};
+use visualizer_core::style::Style3D;
+use visualizer_core::{
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+};
+
+const ROOT: &str = "camera/image";
+
+fn memory_recording() -> (RecordingStream, rerun::sink::MemorySinkStorage) {
+    RecordingStreamBuilder::new("visualizer_core_test")
+        .send_properties(false)
+        .memory()
+        .expect("memory recording")
+}
+
+/// Data chunks in the sink, excluding Rerun's reserved `__*` entities.
+fn data_chunks(storage: &rerun::sink::MemorySinkStorage) -> Vec<Chunk> {
+    storage
+        .take()
+        .iter()
+        .filter_map(|msg| match msg {
+            LogMsg::ArrowMsg(_, arrow_msg) => {
+                Some(Chunk::from_arrow_msg(arrow_msg).expect("decodable chunk"))
+            }
+            _ => None,
+        })
+        .filter(|chunk| !chunk.entity_path().is_reserved())
+        .collect()
+}
+
+fn frame() -> Frame {
+    Frame {
+        request_id: "req-1".to_string(),
+        stamp_ns: 1,
+        frame_id: "camera_color_optical_frame".to_string(),
+        image: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
+    }
+}
+
+fn segmentation() -> Segmentation {
+    let mask = Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask");
+    Segmentation {
+        request_id: "req-1".to_string(),
+        instances: vec![
+            Instance {
+                id: 3,
+                label: "cup".into(),
+                confidence: 0.87,
+                bbox: BBox {
+                    x: 10,
+                    y: 20,
+                    w: 30,
+                    h: 40,
+                },
+                mask: Some(mask),
+            },
+            Instance {
+                id: 4,
+                label: "bowl".into(),
+                confidence: 0.5,
+                bbox: BBox {
+                    x: 1,
+                    y: 2,
+                    w: 3,
+                    h: 5,
+                },
+                mask: None,
+            },
+        ],
+    }
+}
+
+fn all_items() -> Vec<LogItem> {
+    let mut items = frame_items(ROOT, &frame());
+    items.extend(segmentation_items(ROOT, &segmentation()));
+    items
+}
+
+#[test]
+fn log_error_is_a_displayable_std_error() {
+    fn assert_error<E: std::error::Error + std::fmt::Display>() {}
+    assert_error::<LogError>();
+}
+
+#[test]
+fn logging_items_succeeds() {
+    let (rec, _storage) = memory_recording();
+    assert!(log_items(&rec, &all_items()).is_ok());
+}
+
+#[test]
+fn logging_no_items_logs_no_data() {
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &[]).expect("log empty");
+    assert!(data_chunks(&storage).is_empty());
+}
+
+#[test]
+fn logged_entity_paths_equal_item_paths() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage)
+        .iter()
+        .map(|c| c.entity_path().clone())
+        .collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: 1 image + (annotation, mask, bbox) + bbox = 5 distinct paths.
+    assert_eq!(expected.len(), 5);
+}
+
+#[test]
+fn one_logged_row_per_item() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+
+    let rows: usize = data_chunks(&storage).iter().map(Chunk::num_rows).sum();
+    assert_eq!(rows, items.len());
+}
+
+#[test]
+fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
+    // Rerun stores Boxes2D as centers + half sizes: bbox x=10 y=20 w=30 h=40 -> center (25, 40), half (15, 20).
+    let items = segmentation_items(ROOT, &segmentation());
+    let bbox_item = items
+        .iter()
+        .find(|i| i.path == "camera/image/instances/3/bbox")
+        .expect("bbox item");
+    let colour = match &bbox_item.primitive {
+        visualizer_core::scene::Primitive::Boxes2D { colors, .. } => colors[0],
+        other => panic!("expected Boxes2D, got {other:?}"),
+    };
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, std::slice::from_ref(bbox_item)).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    let chunk = &chunks[0];
+    assert_eq!(
+        chunk.entity_path(),
+        &EntityPath::from("camera/image/instances/3/bbox")
+    );
+
+    let centers: Vec<[f32; 2]> = chunk
+        .iter_component::<Position2D>(Boxes2D::descriptor_centers().component)
+        .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
+        .collect();
+    let half_sizes: Vec<[f32; 2]> = chunk
+        .iter_component::<HalfSize2D>(Boxes2D::descriptor_half_sizes().component)
+        .flat_map(|row| row.iter().map(|h| [h.0.x(), h.0.y()]).collect::<Vec<_>>())
+        .collect();
+    let labels: Vec<String> = chunk
+        .iter_component::<Text>(Boxes2D::descriptor_labels().component)
+        .flat_map(|row| {
+            row.iter()
+                .map(|t| t.as_str().to_string())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let colours: Vec<[u8; 4]> = chunk
+        .iter_component::<Color>(Boxes2D::descriptor_colors().component)
+        .flat_map(|row| row.iter().map(|c| c.0.to_array()).collect::<Vec<_>>())
+        .collect();
+
+    assert_eq!(centers, vec![[25.0, 40.0]]);
+    assert_eq!(half_sizes, vec![[15.0, 20.0]]);
+    assert_eq!(labels, vec!["cup 0.87".to_string()]);
+    assert_eq!(colours, vec![colour]);
+}
+
+fn comparisons() -> Vec<MaskComparison> {
+    vec![
+        MaskComparison {
+            request_id: "req-1".to_string(),
+            a_id: 1,
+            b_id: 2,
+            centroid: Some(CentroidDelta {
+                a: Point2 { x: 10.0, y: 20.0 },
+                b: Point2 { x: 13.0, y: 16.0 },
+                dx: 3.0,
+                dy: -4.0,
+                distance: 5.0,
+            }),
+            boundary_distance: Some(2.5),
+            non_overlap_pixels: Some(42),
+        },
+        MaskComparison {
+            request_id: "req-1".to_string(),
+            a_id: 3,
+            b_id: 4,
+            centroid: None,
+            boundary_distance: None,
+            non_overlap_pixels: Some(7),
+        },
+    ]
+}
+
+#[test]
+fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
+    let items = comparison_items(ROOT, &comparisons());
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log comparisons");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: centroids + link + summary, then summary only.
+    assert_eq!(expected.len(), 4);
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
+
+    let centroids_path = EntityPath::from("camera/image/comparisons/1-2/centroids");
+    let chunk = chunks
+        .iter()
+        .find(|c| c.entity_path() == &centroids_path)
+        .expect("centroids chunk");
+    let positions: Vec<[f32; 2]> = chunk
+        .iter_component::<Position2D>(Points2D::descriptor_positions().component)
+        .flat_map(|row| row.iter().map(|p| [p.0.x(), p.0.y()]).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(positions, vec![[10.0, 20.0], [13.0, 16.0]]);
+}
+
+#[test]
+fn geometry_and_pose_items_are_logged_at_their_paths() {
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
+    let objects = [ObjectGeometry {
+        request_id: "req-1".to_string(),
+        id: 4,
+        points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
+        center: [0.1, 0.2, 1.05],
+        plane: Some(Plane {
+            normal: [0.0, 0.0, -1.0],
+            d: 1.0,
+        }),
+    }];
+    let poses = [ObjectPose {
+        request_id: "req-1".to_string(),
+        id: 4,
+        position: [0.1, 0.2, 1.0],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+    }];
+    let mut items = geometry_items(ROOT, &objects, &style);
+    items.extend(pose_items(ROOT, &poses, &style));
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log 3D items");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
+    assert_eq!(expected.len(), 5);
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
+}
+
+#[test]
+fn pose_comparison_items_are_logged_at_their_paths() {
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let comparisons = [PoseComparison {
+        request_id: "req-1".to_string(),
+        id: 7,
+        target: ObjectPose {
+            request_id: "req-1".to_string(),
+            id: 7,
+            position: [0.0, 0.0, 1.0],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+        },
+        actual: ObjectPose {
+            request_id: "req-1".to_string(),
+            id: 7,
+            position: [0.03, -0.04, 1.0],
+            orientation: [0.0, 0.0, h, h],
+        },
+        dx: 0.03,
+        dy: -0.04,
+        dz: 0.0,
+        distance: 0.05,
+    }];
+    let items = pose_comparison_items(ROOT, &comparisons, &style);
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log pose comparisons");
+    let chunks = data_chunks(&storage);
+
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
+    assert_eq!(logged, expected);
+    // Sanity on the fixture: target, actual, offset, summary.
+    assert_eq!(expected.len(), 4);
+    assert_eq!(
+        chunks.iter().map(Chunk::num_rows).sum::<usize>(),
+        items.len()
+    );
+}
+
+#[test]
+fn empty_labels_and_colors_send_no_text_or_color_component() {
+    // Cycle 8 rule 1: empty `labels` / `colors` -> `with_labels` / `with_colors` not called.
+    let item = |path: &str, primitive: Primitive| LogItem {
+        path: path.to_string(),
+        primitive,
+    };
+    let items = vec![
+        item(
+            "t/points2d",
+            Primitive::Points2D {
+                positions: vec![[1.0, 2.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/strips2d",
+            Primitive::LineStrips2D {
+                strips: vec![vec![[0.0, 0.0], [1.0, 1.0]]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/boxes2d",
+            Primitive::Boxes2D {
+                mins: vec![[0.0, 0.0]],
+                sizes: vec![[1.0, 1.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/points3d",
+            Primitive::Points3D {
+                positions: vec![[1.0, 2.0, 3.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/strips3d",
+            Primitive::LineStrips3D {
+                strips: vec![vec![[0.0; 3], [1.0; 3]]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+        item(
+            "t/arrows3d",
+            Primitive::Arrows3D {
+                origins: vec![[0.0; 3]],
+                vectors: vec![[1.0, 0.0, 0.0]],
+                labels: vec![],
+                colors: vec![],
+            },
+        ),
+    ];
+    let forbidden = [
+        Points2D::descriptor_labels(),
+        Points2D::descriptor_colors(),
+        LineStrips2D::descriptor_labels(),
+        LineStrips2D::descriptor_colors(),
+        Boxes2D::descriptor_labels(),
+        Boxes2D::descriptor_colors(),
+        Points3D::descriptor_labels(),
+        Points3D::descriptor_colors(),
+        LineStrips3D::descriptor_labels(),
+        LineStrips3D::descriptor_colors(),
+        Arrows3D::descriptor_labels(),
+        Arrows3D::descriptor_colors(),
+    ];
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), items.len(), "one chunk per entity");
+    for chunk in &chunks {
+        for descriptor in chunk.component_descriptors() {
+            assert!(
+                !forbidden.contains(descriptor),
+                "{} sent {:?} although labels/colors were empty",
+                chunk.entity_path(),
+                descriptor.component
+            );
+        }
+    }
+}
+
+#[test]
+fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
+    let objects = [ObjectGeometry {
+        request_id: "req-1".to_string(),
+        id: 4,
+        points: vec![[0.0, 0.0, 1.0]],
+        center: [0.0, 0.0, 1.0],
+        plane: None,
+    }];
+    let items = geometry_items(ROOT, &objects, &style);
+    let points_item = items
+        .iter()
+        .find(|i| i.path.ends_with("/points"))
+        .expect("points item");
+
+    let (rec, storage) = memory_recording();
+    log_items(&rec, std::slice::from_ref(points_item)).expect("log");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    let descriptors: Vec<_> = chunks[0].component_descriptors().cloned().collect();
+    assert!(
+        !descriptors.contains(&Points3D::descriptor_labels()),
+        "labels sent: {descriptors:?}"
+    );
+    assert!(
+        descriptors.contains(&Points3D::descriptor_colors()),
+        "colors missing: {descriptors:?}"
+    );
+}
+
+// --- Cycle 9: request_id -> one time point [暫定] ---
+
+/// Values of `timeline` in a chunk, or None when the chunk has no such timeline column.
+fn timeline_values(chunk: &Chunk, timeline: &str) -> Option<Vec<i64>> {
+    let name = rerun::TimelineName::try_new(timeline).expect("non-empty timeline name");
+    chunk
+        .timelines()
+        .get(&name)
+        .map(|column| column.times_raw().to_vec())
+}
+
+#[test]
+fn log_items_at_some_index_puts_every_chunk_on_that_sequence_value() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "request", Some(7), &items).expect("log at 7");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 5, "fixture logs 5 entities");
+    for chunk in &chunks {
+        let values = timeline_values(chunk, "request")
+            .unwrap_or_else(|| panic!("{} has no 'request' timeline", chunk.entity_path()));
+        assert_eq!(values, vec![7; chunk.num_rows()], "{}", chunk.entity_path());
+    }
+}
+
+#[test]
+fn log_items_at_uses_the_given_timeline_name() {
+    let items = frame_items(ROOT, &frame());
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "req_seq", Some(3), &items).expect("log at 3");
+    let chunks = data_chunks(&storage);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(timeline_values(&chunks[0], "req_seq"), Some(vec![3]));
+    assert_eq!(timeline_values(&chunks[0], "request"), None);
+}
+
+#[test]
+fn log_items_at_none_logs_without_the_timeline_even_after_some() {
+    let (rec, storage) = memory_recording();
+    // First log at Some(7), then None on a different entity: the 7 must not stick.
+    log_items_at(&rec, "request", Some(7), &frame_items("first", &frame())).expect("log at 7");
+    log_items_at(&rec, "request", None, &frame_items("second", &frame()))
+        .expect("log without index");
+    let chunks = data_chunks(&storage);
+
+    let first = chunks
+        .iter()
+        .find(|c| c.entity_path() == &EntityPath::from("first"))
+        .expect("first chunk");
+    let second = chunks
+        .iter()
+        .find(|c| c.entity_path() == &EntityPath::from("second"))
+        .expect("second chunk");
+    assert_eq!(timeline_values(first, "request"), Some(vec![7]));
+    assert_eq!(timeline_values(second, "request"), None);
+}
+
+#[test]
+fn log_items_at_logs_at_the_item_paths() {
+    let items = all_items();
+    let (rec, storage) = memory_recording();
+    log_items_at(&rec, "request", Some(0), &items).expect("log at 0");
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage)
+        .iter()
+        .map(|c| c.entity_path().clone())
+        .collect();
+    assert_eq!(logged, expected);
+}

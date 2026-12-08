@@ -1,0 +1,11 @@
+[package]
+name = "visualizer_core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Pure-Rust core of visualizer: turn vision outputs into Rerun display objects (no ROS, D9)."
+
+[dependencies]
+# Pinned; default features off. sdk: RecordingStream, archetypes, memory sink;
+# server + web_viewer: serve_grpc + serve_web_viewer (Cycle 7).
+rerun = { version = "=0.45.0", default-features = false, features = ["sdk", "server", "web_viewer"] }

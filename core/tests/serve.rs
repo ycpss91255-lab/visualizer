@@ -185,7 +185,9 @@ fn web_port_in_use_is_an_error_not_a_panic() {
         "visualizer_core_serve_test",
         &config("127.0.0.1", web_port, free_port()),
     );
-    let err = result.err().expect("taken web port must be an Err");
+    let Err(err) = result else {
+        panic!("taken web port must be an Err");
+    };
     assert!(!err.to_string().is_empty());
     drop(taken);
 }
@@ -198,7 +200,9 @@ fn grpc_port_in_use_is_an_error_not_a_panic() {
         "visualizer_core_serve_test",
         &config("127.0.0.1", free_port(), grpc_port),
     );
-    let err = result.err().expect("taken gRPC port must be an Err");
+    let Err(err) = result else {
+        panic!("taken gRPC port must be an Err");
+    };
     assert!(!err.to_string().is_empty());
     drop(taken);
 }

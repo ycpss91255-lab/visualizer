@@ -2,17 +2,20 @@
 //! Fixtures are the items the real `*_items` functions produce, so every emitted path is covered.
 
 use visualizer_core::scene::{
-    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items, segmentation_items, LogItem,
-    Primitive,
+    comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
+    segmentation_items, LogItem, Primitive,
 };
 use visualizer_core::show::{filter_items, kind_of, ItemKind, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose, PixelFormat,
-    Plane, Point2, PoseComparison, Segmentation,
+    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
 };
 
-const STYLE: Style3D = Style3D { plane_half_size: 0.5, axis_length: 0.2 };
+const STYLE: Style3D = Style3D {
+    plane_half_size: 0.5,
+    axis_length: 0.2,
+};
 const ALL_KINDS: [ItemKind; 9] = [
     ItemKind::Image,
     ItemKind::Mask,
@@ -30,7 +33,12 @@ fn req() -> String {
 }
 
 fn pose(id: u32, position: [f64; 3]) -> ObjectPose {
-    ObjectPose { request_id: req(), id, position, orientation: [0.0, 0.0, 0.0, 1.0] }
+    ObjectPose {
+        request_id: req(),
+        id,
+        position,
+        orientation: [0.0, 0.0, 0.0, 1.0],
+    }
 }
 
 /// Every item kind, produced by the real item functions, paired with the kind it must map to.
@@ -38,7 +46,12 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
     use ItemKind as K;
     let mut out = Vec::new();
     let mut push = |items: Vec<LogItem>, kinds: &[ItemKind]| {
-        assert_eq!(items.len(), kinds.len(), "fixture drift: {:?}", items.iter().map(|i| &i.path).collect::<Vec<_>>());
+        assert_eq!(
+            items.len(),
+            kinds.len(),
+            "fixture drift: {:?}",
+            items.iter().map(|i| &i.path).collect::<Vec<_>>()
+        );
         out.extend(items.into_iter().zip(kinds.iter().copied()));
     };
 
@@ -57,14 +70,33 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
                 id: 3,
                 label: "cup".into(),
                 confidence: 0.9,
-                bbox: BBox { x: 0, y: 0, w: 2, h: 1 },
+                bbox: BBox {
+                    x: 0,
+                    y: 0,
+                    w: 2,
+                    h: 1,
+                },
                 mask: Some(Mask::from_mono8(2, 1, vec![0, 1]).unwrap()),
             },
-            Instance { id: 4, label: "box".into(), confidence: 0.5, bbox: BBox { x: 0, y: 0, w: 1, h: 1 }, mask: None },
+            Instance {
+                id: 4,
+                label: "box".into(),
+                confidence: 0.5,
+                bbox: BBox {
+                    x: 0,
+                    y: 0,
+                    w: 1,
+                    h: 1,
+                },
+                mask: None,
+            },
         ],
     };
     // instances/3 (AnnotationContext), instances/3/mask, instances/3/bbox, instances/4/bbox
-    push(segmentation_items("camera/image", &seg), &[K::Mask, K::Mask, K::Box, K::Box]);
+    push(
+        segmentation_items("camera/image", &seg),
+        &[K::Mask, K::Mask, K::Box, K::Box],
+    );
 
     let cmp = MaskComparison {
         request_id: req(),
@@ -81,19 +113,31 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         non_overlap_pixels: Some(2),
     };
     // centroids, link, summary
-    push(comparison_items("camera/image", &[cmp]), &[K::MaskComparison, K::MaskComparison, K::MaskComparison]);
+    push(
+        comparison_items("camera/image", &[cmp]),
+        &[K::MaskComparison, K::MaskComparison, K::MaskComparison],
+    );
 
     let geo = ObjectGeometry {
         request_id: req(),
         id: 3,
         points: vec![[0.0, 0.0, 1.0]],
         center: [0.0, 0.0, 1.0],
-        plane: Some(Plane { normal: [0.0, 0.0, -1.0], d: 1.0 }),
+        plane: Some(Plane {
+            normal: [0.0, 0.0, -1.0],
+            d: 1.0,
+        }),
     };
     // points, center, plane/outline, plane/normal
-    push(geometry_items("scene", &[geo], &STYLE), &[K::PointCloud, K::Center, K::Plane, K::Plane]);
+    push(
+        geometry_items("scene", &[geo], &STYLE),
+        &[K::PointCloud, K::Center, K::Plane, K::Plane],
+    );
 
-    push(pose_items("scene", &[pose(3, [0.0, 0.0, 1.0])], &STYLE), &[K::Pose]);
+    push(
+        pose_items("scene", &[pose(3, [0.0, 0.0, 1.0])], &STYLE),
+        &[K::Pose],
+    );
 
     let pc = PoseComparison {
         request_id: req(),
@@ -106,7 +150,15 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         distance: 0.05,
     };
     // target, actual, offset, summary
-    push(pose_comparison_items("scene", &[pc], &STYLE), &[K::PoseComparison, K::PoseComparison, K::PoseComparison, K::PoseComparison]);
+    push(
+        pose_comparison_items("scene", &[pc], &STYLE),
+        &[
+            K::PoseComparison,
+            K::PoseComparison,
+            K::PoseComparison,
+            K::PoseComparison,
+        ],
+    );
     out
 }
 
@@ -161,7 +213,10 @@ fn all_off() -> ShowConfig {
 }
 
 fn unknown_item() -> LogItem {
-    LogItem { path: "camera/image/notes".to_string(), primitive: Primitive::TextDocument { text: "hi".into() } }
+    LogItem {
+        path: "camera/image/notes".to_string(),
+        primitive: Primitive::TextDocument { text: "hi".into() },
+    }
 }
 
 fn paths(items: &[LogItem]) -> Vec<String> {
@@ -190,7 +245,11 @@ fn kind_of_unknown_path_is_none() {
     assert_eq!(kind_of(&unknown_item()), None);
     let other = LogItem {
         path: "scene/objects/3/something_else".to_string(),
-        primitive: Primitive::Points3D { positions: vec![[0.0; 3]], labels: vec![], colors: vec![] },
+        primitive: Primitive::Points3D {
+            positions: vec![[0.0; 3]],
+            labels: vec![],
+            colors: vec![],
+        },
     };
     assert_eq!(kind_of(&other), None);
 }
@@ -208,8 +267,11 @@ fn each_flag_off_removes_exactly_its_kind_and_keeps_order() {
     let fixture = fixture();
     let items = items();
     for kind in ALL_KINDS {
-        let expected: Vec<String> =
-            fixture.iter().filter(|(_, k)| *k != kind).map(|(item, _)| item.path.clone()).collect();
+        let expected: Vec<String> = fixture
+            .iter()
+            .filter(|(_, k)| *k != kind)
+            .map(|(item, _)| item.path.clone())
+            .collect();
         let kept = filter_items(items.clone(), &without(kind));
         assert_eq!(paths(&kept), expected, "flag for {kind:?} off");
         assert!(kept.len() < items.len(), "{kind:?} removed something");
@@ -220,8 +282,11 @@ fn each_flag_off_removes_exactly_its_kind_and_keeps_order() {
 fn filtered_items_are_unchanged() {
     let fixture = fixture();
     let kept = filter_items(items(), &without(ItemKind::Mask));
-    let expected: Vec<LogItem> =
-        fixture.into_iter().filter(|(_, k)| *k != ItemKind::Mask).map(|(item, _)| item).collect();
+    let expected: Vec<LogItem> = fixture
+        .into_iter()
+        .filter(|(_, k)| *k != ItemKind::Mask)
+        .map(|(item, _)| item)
+        .collect();
     assert_eq!(kept, expected);
 }
 

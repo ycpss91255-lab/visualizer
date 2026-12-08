@@ -8,7 +8,9 @@ fn timeline(capacity: usize) -> RequestTimeline {
 
 #[test]
 fn capacity_zero_is_an_error() {
-    let err = RequestTimeline::new(0).err().expect("capacity 0 must be rejected");
+    let Err(err) = RequestTimeline::new(0) else {
+        panic!("capacity 0 must be rejected");
+    };
     assert!(!err.to_string().is_empty());
 }
 

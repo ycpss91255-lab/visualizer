@@ -468,7 +468,10 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
 /// Values of `timeline` in a chunk, or None when the chunk has no such timeline column.
 fn timeline_values(chunk: &Chunk, timeline: &str) -> Option<Vec<i64>> {
     let name = rerun::TimelineName::try_new(timeline).expect("non-empty timeline name");
-    chunk.timelines().get(&name).map(|column| column.times_raw().to_vec())
+    chunk
+        .timelines()
+        .get(&name)
+        .map(|column| column.times_raw().to_vec())
 }
 
 #[test]
@@ -501,11 +504,18 @@ fn log_items_at_none_logs_without_the_timeline_even_after_some() {
     let (rec, storage) = memory_recording();
     // First log at Some(7), then None on a different entity: the 7 must not stick.
     log_items_at(&rec, "request", Some(7), &frame_items("first", &frame())).expect("log at 7");
-    log_items_at(&rec, "request", None, &frame_items("second", &frame())).expect("log without index");
+    log_items_at(&rec, "request", None, &frame_items("second", &frame()))
+        .expect("log without index");
     let chunks = data_chunks(&storage);
 
-    let first = chunks.iter().find(|c| c.entity_path() == &EntityPath::from("first")).expect("first chunk");
-    let second = chunks.iter().find(|c| c.entity_path() == &EntityPath::from("second")).expect("second chunk");
+    let first = chunks
+        .iter()
+        .find(|c| c.entity_path() == &EntityPath::from("first"))
+        .expect("first chunk");
+    let second = chunks
+        .iter()
+        .find(|c| c.entity_path() == &EntityPath::from("second"))
+        .expect("second chunk");
     assert_eq!(timeline_values(first, "request"), Some(vec![7]));
     assert_eq!(timeline_values(second, "request"), None);
 }
@@ -515,7 +525,13 @@ fn log_items_at_logs_at_the_item_paths() {
     let items = all_items();
     let (rec, storage) = memory_recording();
     log_items_at(&rec, "request", Some(0), &items).expect("log at 0");
-    let expected: BTreeSet<EntityPath> = items.iter().map(|i| EntityPath::from(i.path.as_str())).collect();
-    let logged: BTreeSet<EntityPath> = data_chunks(&storage).iter().map(|c| c.entity_path().clone()).collect();
+    let expected: BTreeSet<EntityPath> = items
+        .iter()
+        .map(|i| EntityPath::from(i.path.as_str()))
+        .collect();
+    let logged: BTreeSet<EntityPath> = data_chunks(&storage)
+        .iter()
+        .map(|c| c.entity_path().clone())
+        .collect();
     assert_eq!(logged, expected);
 }

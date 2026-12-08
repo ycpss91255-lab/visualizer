@@ -2,7 +2,7 @@
 //! The browser loads the viewer from the web port and then connects to the gRPC URL given in `?url=`.
 
 use std::any::Any;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
@@ -51,7 +51,8 @@ fn percent_encode(s: &str) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
             out.push(char::from(b));
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            // Writing to a String cannot fail.
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out

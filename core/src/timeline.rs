@@ -37,15 +37,21 @@ impl RequestTimeline {
             return Some(index);
         }
         if self.order.len() == self.capacity {
-            if let Some(oldest) = self.order.pop_front() {
-                self.indices.remove(&oldest);
-            }
+            self.forget_oldest();
         }
         let index = self.next;
         self.next += 1;
-        self.indices.insert(request_id.to_string(), index);
-        self.order.push_back(request_id.to_string());
+        let id = request_id.to_string();
+        self.indices.insert(id.clone(), index);
+        self.order.push_back(id);
         Some(index)
+    }
+
+    /// Drops the first-seen id still remembered (FIFO eviction).
+    fn forget_oldest(&mut self) {
+        if let Some(oldest) = self.order.pop_front() {
+            self.indices.remove(&oldest);
+        }
     }
 }
 

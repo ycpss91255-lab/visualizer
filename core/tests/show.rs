@@ -8,8 +8,8 @@ use visualizer_core::scene::{
 use visualizer_core::show::{filter_items, kind_of, ItemKind, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, Plane, PoseComparison, Segmentation,
 };
 
 const STYLE: Style3D = Style3D {
@@ -38,6 +38,27 @@ fn pose(id: u32, position: [f64; 3]) -> ObjectPose {
         id,
         position,
         orientation: [0.0, 0.0, 0.0, 1.0],
+    }
+}
+
+fn comparison(pa: &str, a: u32, pb: &str, b: u32) -> MaskComparison {
+    MaskComparison {
+        request_id: req(),
+        prompt_name_a: pa.into(),
+        instance_id_a: a,
+        prompt_name_b: pb.into(),
+        instance_id_b: b,
+        centroid_a: [10.0, 20.0],
+        centroid_b: [13.0, 16.0],
+        centroid_dx: 3.0,
+        centroid_dy: -4.0,
+        centroid_distance: 5.0,
+        boundary_hausdorff: 1.0,
+        boundary_gap: 1.0,
+        non_overlap_pixels: 2,
+        overlap_pixels: 1,
+        a_pixels: 2,
+        b_pixels: 3,
     }
 }
 
@@ -97,20 +118,7 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         &[K::Mask, K::Mask, K::Box, K::Mask, K::Mask, K::Box],
     );
 
-    let cmp = MaskComparison {
-        request_id: req(),
-        a_id: 3,
-        b_id: 4,
-        centroid: Some(CentroidDelta {
-            a: Point2 { x: 10.0, y: 20.0 },
-            b: Point2 { x: 13.0, y: 16.0 },
-            dx: 3.0,
-            dy: -4.0,
-            distance: 5.0,
-        }),
-        boundary_distance: Some(1.0),
-        non_overlap_pixels: Some(2),
-    };
+    let cmp = comparison("cup", 3, "bowl", 4);
     // centroids, link, summary
     push(
         comparison_items("camera/image", &[cmp]),
@@ -300,6 +308,33 @@ fn kind_of_classifies_instance_items_for_any_prompt_name() {
                 Some(ItemKind::Box)
             ],
             "prompt {prompt:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+/// Cycle 15: comparison paths stay classifiable whatever the two prompt names look like.
+#[test]
+fn kind_of_classifies_comparison_items_for_any_prompt_names() {
+    let tricky = [
+        ("cup", "bowl"),
+        ("", ""),
+        ("a/b", "c"),
+        ("comparisons", "instances"),
+        ("x/comparisons/1-2", "summary"),
+        ("1-2", "3"),
+        ("centroids", "link"),
+        ("objects", "pose_comparisons"),
+        ("x-1", "y-2"),
+        ("50%", "杯"),
+    ];
+    for (pa, pb) in tricky {
+        let items = comparison_items("camera/image", &[comparison(pa, 3, pb, 4)]);
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![Some(ItemKind::MaskComparison); 3],
+            "prompts {pa:?} {pb:?}: paths {:?}",
             paths(&items)
         );
     }

@@ -16,8 +16,8 @@ use visualizer_core::scene::{
 };
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, Plane, PoseComparison, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -189,31 +189,42 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     assert_eq!(colours, vec![colour]);
 }
 
+fn full_comparison() -> MaskComparison {
+    MaskComparison {
+        request_id: "req-1".to_string(),
+        prompt_name_a: "cup".to_string(),
+        instance_id_a: 1,
+        prompt_name_b: "bowl".to_string(),
+        instance_id_b: 2,
+        centroid_a: [10.0, 20.0],
+        centroid_b: [13.0, 16.0],
+        centroid_dx: 3.0,
+        centroid_dy: -4.0,
+        centroid_distance: 5.0,
+        boundary_hausdorff: 2.5,
+        boundary_gap: 1.0,
+        non_overlap_pixels: 42,
+        overlap_pixels: 7,
+        a_pixels: 30,
+        b_pixels: 26,
+    }
+}
+
 fn comparisons() -> Vec<MaskComparison> {
-    vec![
-        MaskComparison {
-            request_id: "req-1".to_string(),
-            a_id: 1,
-            b_id: 2,
-            centroid: Some(CentroidDelta {
-                a: Point2 { x: 10.0, y: 20.0 },
-                b: Point2 { x: 13.0, y: 16.0 },
-                dx: 3.0,
-                dy: -4.0,
-                distance: 5.0,
-            }),
-            boundary_distance: Some(2.5),
-            non_overlap_pixels: Some(42),
-        },
-        MaskComparison {
-            request_id: "req-1".to_string(),
-            a_id: 3,
-            b_id: 4,
-            centroid: None,
-            boundary_distance: None,
-            non_overlap_pixels: Some(7),
-        },
-    ]
+    // Second: centroid and boundary not computed -> summary only.
+    let counts_only = MaskComparison {
+        instance_id_a: 3,
+        instance_id_b: 4,
+        centroid_a: [f64::NAN, f64::NAN],
+        centroid_b: [f64::NAN, f64::NAN],
+        centroid_dx: f64::NAN,
+        centroid_dy: f64::NAN,
+        centroid_distance: f64::NAN,
+        boundary_hausdorff: f64::NAN,
+        boundary_gap: f64::NAN,
+        ..full_comparison()
+    };
+    vec![full_comparison(), counts_only]
 }
 
 #[test]
@@ -236,7 +247,7 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         items.len()
     );
 
-    let centroids_path = EntityPath::from("camera/image/comparisons/1-2/centroids");
+    let centroids_path = EntityPath::from("camera/image/comparisons/cup/1-bowl/2/centroids");
     let chunk = chunks
         .iter()
         .find(|c| c.entity_path() == &centroids_path)

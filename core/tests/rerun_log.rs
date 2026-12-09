@@ -479,7 +479,8 @@ fn log_items_at_some_index_puts_every_chunk_on_that_sequence_value() {
     let (rec, storage) = memory_recording();
     log_items_at(&rec, "request", Some(7), &items).expect("log at 7");
     let chunks = data_chunks(&storage);
-    assert_eq!(chunks.len(), 5, "fixture logs 5 entities");
+    // 1 image + 2 instances x (annotation context, mask, bbox): every instance has a mask now.
+    assert_eq!(chunks.len(), 7, "fixture logs 7 entities");
     for chunk in &chunks {
         let values = timeline_values(chunk, "request")
             .unwrap_or_else(|| panic!("{} has no 'request' timeline", chunk.entity_path()));

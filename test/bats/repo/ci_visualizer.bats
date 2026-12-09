@@ -108,3 +108,18 @@ arg_default() {
   done < <(yq -p toml -o tsv '.build.args[] | [.key, .value]' "${RS_SRC}/setup.toml")
   [ "${n}" -gt 0 ]
 }
+
+@test "gate job 本身執行 just test（CI 跑 cargo test --workspace，含 visualizer_core）" {
+  [ -f "${MAIN}" ] || { echo "missing main.yaml"; false; }
+  local runs
+  runs="$(yq '.jobs | to_entries | map(select((.value.name // .key) == "gate")) | .[].value.steps[].run // ""' "${MAIN}")"
+  echo "gate run steps:"; echo "${runs}"
+  grep -qE '(^|[;&|[:space:]])just test([[:space:]]|$)' <<<"${runs}"
+}
+
+@test "just test 會跑 test/bats/unit（cargo test --workspace 所在的 08_cargo_test.bats）" {
+  local t="${RS_SRC}/script/local/test.sh"
+  [ -f "${t}" ] || { echo "missing script/local/test.sh"; false; }
+  grep -qF 'test/bats/unit' "${t}"
+  grep -qF 'cargo test --workspace --locked' "${RS_SRC}/test/bats/unit/08_cargo_test.bats"
+}

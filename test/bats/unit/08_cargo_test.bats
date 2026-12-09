@@ -51,3 +51,28 @@ setup() {
   done
   [ -z "${missing}" ] || { echo "not run:${missing}"; grep -E '^ *Running ' "${LOG}"; false; }
 }
+
+@test "cargo test 跑了 visualizer_core 的全部測試：每個測試執行檔 0 failed，passed 合計不少於 core 的 #[test] 數" {
+  local names results want got failed
+  names="$(cd "${RS_SRC}/core/tests" && ls -1 *.rs | sed 's/\.rs$//' | paste -sd '|')"
+  results="$(awk -v names="^(${names})$" '
+    /^ *Running / {
+      cur = ""
+      if ($0 ~ /unittests src\/lib\.rs/ && $0 ~ /\/visualizer_core-[0-9a-f]+\)/) cur = "visualizer_core (lib)"
+      else if ($2 ~ /^tests\// ) { n = $2; sub(/^tests\//, "", n); sub(/\.rs$/, "", n); if (n ~ names) cur = "tests/" n ".rs" }
+      next
+    }
+    /^ *Doc-tests / { cur = ($2 == "visualizer_core") ? "visualizer_core (doc)" : ""; next }
+    cur != "" && /^test result:/ { print cur ": " $0; cur = "" }
+  ' "${LOG}")"
+  printf '# %s\n' "${results}" >&3
+  [ -n "${results}" ] || { echo "log 裡沒有 visualizer_core 的 test result"; grep -E '^ *(Running|Doc-tests) |^test result:' "${LOG}"; false; }
+  failed="$(grep -oE '[0-9]+ failed' <<<"${results}" | awk '{s += $1} END {print s + 0}')"
+  got="$(grep -oE '[0-9]+ passed' <<<"${results}" | awk '{s += $1} END {print s + 0}')"
+  want="$(grep -rhoE '#\[test\]' "${RS_SRC}/core" | wc -l)"
+  echo "visualizer_core: passed ${got}, failed ${failed}, #[test] ${want}"
+  echo "visualizer_core: passed ${got}, failed ${failed}, #[test] ${want}" >&3
+  [ "${failed}" -eq 0 ]
+  [ "${want}" -gt 0 ]
+  [ "${got}" -ge "${want}" ]
+}

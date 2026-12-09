@@ -4,6 +4,7 @@
 use crate::show::ItemKind;
 
 // Group segments (after `root`).
+const PROMPTS: &str = "prompts";
 const INSTANCES: &str = "instances";
 const COMPARISONS: &str = "comparisons";
 const OBJECTS: &str = "objects";
@@ -24,8 +25,26 @@ pub const TARGET: &str = "target";
 pub const ACTUAL: &str = "actual";
 pub const OFFSET: &str = "offset";
 
-pub fn instance(root: &str, id: u32) -> String {
-    format!("{root}/{INSTANCES}/{id}")
+pub fn instance(root: &str, prompt_name: &str, id: u32) -> String {
+    format!(
+        "{root}/{PROMPTS}/{}/{INSTANCES}/{id}",
+        escape_prompt(prompt_name)
+    )
+}
+
+pub fn escape_prompt(prompt_name: &str) -> String {
+    if prompt_name.is_empty() {
+        return "_".to_string();
+    }
+    let mut out = String::with_capacity(prompt_name.len());
+    for b in prompt_name.bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 pub fn comparison(root: &str, a_id: u32, b_id: u32) -> String {

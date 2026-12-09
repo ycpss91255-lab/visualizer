@@ -150,14 +150,10 @@ pub struct BBox {
 /// One detected object of a `Segmentation`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
-    /// Identifies the instance; also selects its entity path and colour.
-    pub id: u32,
-    /// Class name; may be empty.
-    pub label: String,
-    pub confidence: f32,
+    pub instance_id: u32,
+    pub mask: Mask,
     pub bbox: BBox,
-    /// `None` when the producer sent no mono8 mask (e.g. RLE only).
-    pub mask: Option<Mask>,
+    pub confidence: f32,
 }
 
 /// A camera frame (mirrors vision_interfaces `Frame`).
@@ -166,13 +162,14 @@ pub struct Frame {
     pub request_id: String,
     pub stamp_ns: i64,
     pub frame_id: String,
-    pub image: ColorImage,
+    pub color: ColorImage,
 }
 
 /// Segmentation output for one request (mirrors vision_interfaces `SegmentationResult`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segmentation {
     pub request_id: String,
+    pub prompt_name: String,
     pub instances: Vec<Instance>,
 }
 

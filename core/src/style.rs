@@ -25,6 +25,14 @@ pub fn instance_color(id: u32) -> Rgba {
     PALETTE[(id % PALETTE.len() as u32) as usize]
 }
 
+pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
+    let offset = prompt_name.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let len = PALETTE.len() as u32;
+    PALETTE[((offset % len + id % len) % len) as usize]
+}
+
 /// Colour of mask A's centroid in a comparison.
 pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
 /// Colour of mask B's centroid in a comparison.
@@ -47,14 +55,12 @@ pub fn id_text(id: u32) -> String {
     format!("#{id}")
 }
 
-/// `"{label} {confidence:.2}"`; empty label → `"#{id}"`; non-finite confidence (NaN, ±inf) → `"?"`; finite values unclamped.
-pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
-    let name = if label.is_empty() {
-        id_text(id)
-    } else {
-        label.to_string()
-    };
-    format!("{name} {}", fixed_text(f64::from(confidence), 2))
+pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
+    format!(
+        "{prompt_name} {} {}",
+        id_text(id),
+        fixed_text(f64::from(confidence), 2)
+    )
 }
 
 /// Centroid labels of a mask comparison: `["A #{a_id}", "B #{b_id}"]`.

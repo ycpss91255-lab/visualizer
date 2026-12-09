@@ -153,7 +153,7 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
         request_id: request_id.clone(),
         stamp_ns: tick * 1_000_000_000,
         frame_id: "camera_color_optical_frame".into(),
-        image: gradient_image(shift),
+        color: gradient_image(shift),
     };
 
     let a = BBox {
@@ -170,20 +170,19 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     };
     let segmentation = Segmentation {
         request_id: request_id.clone(),
+        prompt_name: "object".into(),
         instances: vec![
             Instance {
-                id: 1,
-                label: "cup".into(),
+                instance_id: 1,
                 confidence: 0.92,
                 bbox: a.clone(),
-                mask: Some(rect_mask(&a)),
+                mask: rect_mask(&a),
             },
             Instance {
-                id: 2,
-                label: "box".into(),
+                instance_id: 2,
                 confidence: 0.71,
                 bbox: b.clone(),
-                mask: Some(rect_mask(&b)),
+                mask: rect_mask(&b),
             },
         ],
     };

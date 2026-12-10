@@ -55,7 +55,9 @@ fn points3d(item: &LogItem) -> (&[[f32; 3]], &[String], &[Rgba]) {
     }
 }
 
-fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[String], &[Rgba]) {
+type StripsView<'a> = (&'a [Vec<[f32; 3]>], &'a [String], &'a [Rgba]);
+
+fn strips3d(item: &LogItem) -> StripsView<'_> {
     match &item.primitive {
         Primitive::LineStrips3D {
             strips,

@@ -5,6 +5,7 @@ use crate::show::ItemKind;
 
 // Group segments (after `root`).
 const PROMPTS: &str = "prompts";
+const UNNAMED_PROMPT: &str = "unnamed_prompt";
 const INSTANCES: &str = "instances";
 const COMPARISONS: &str = "comparisons";
 const OBJECTS: &str = "objects";
@@ -26,13 +27,36 @@ pub const ACTUAL: &str = "actual";
 pub const OFFSET: &str = "offset";
 
 pub fn instance(root: &str, prompt_name: &str, id: u32) -> String {
+    format!("{root}/{}/{INSTANCES}/{id}", prompt_group(prompt_name))
+}
+
+fn prompt_group(prompt_name: &str) -> String {
+    if prompt_name.is_empty() {
+        UNNAMED_PROMPT.to_string()
+    } else {
+        format!("{PROMPTS}/{}", escape_part(prompt_name))
+    }
+}
+
+fn escape_part(part: &str) -> String {
+    match part.strip_suffix('\\') {
+        Some(head) => format!(
+            "{}\\u{{005C}}",
+            rerun::EntityPathPart::new(head).escaped_string()
+        ),
+        None => rerun::EntityPathPart::new(part).escaped_string(),
+    }
+}
+
+pub fn comparison(root: &str, prompt_a: &str, a_id: u32, prompt_b: &str, b_id: u32) -> String {
     format!(
-        "{root}/{PROMPTS}/{}/{INSTANCES}/{id}",
-        escape_prompt(prompt_name)
+        "{root}/{COMPARISONS}/{}/{a_id}-{}/{b_id}",
+        escape_prompt(prompt_a),
+        escape_prompt(prompt_b)
     )
 }
 
-pub fn escape_prompt(prompt_name: &str) -> String {
+fn escape_prompt(prompt_name: &str) -> String {
     if prompt_name.is_empty() {
         return "_".to_string();
     }
@@ -45,14 +69,6 @@ pub fn escape_prompt(prompt_name: &str) -> String {
         }
     }
     out
-}
-
-pub fn comparison(root: &str, prompt_a: &str, a_id: u32, prompt_b: &str, b_id: u32) -> String {
-    format!(
-        "{root}/{COMPARISONS}/{}/{a_id}-{}/{b_id}",
-        escape_prompt(prompt_a),
-        escape_prompt(prompt_b)
-    )
 }
 
 pub fn object(root: &str, id: u32) -> String {

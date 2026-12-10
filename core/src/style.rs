@@ -56,11 +56,12 @@ pub fn id_text(id: u32) -> String {
 }
 
 pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
-    format!(
-        "{prompt_name} {} {}",
-        id_text(id),
-        fixed_text(f64::from(confidence), 2)
-    )
+    let name = if prompt_name.is_empty() {
+        id_text(id)
+    } else {
+        format!("{prompt_name} {}", id_text(id))
+    };
+    format!("{name} {}", fixed_text(f64::from(confidence), 2))
 }
 
 pub fn object_text(prompt_name: &str, id: u32) -> String {

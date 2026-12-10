@@ -5,6 +5,8 @@ use crate::show::ItemKind;
 
 // Group segments (after `root`).
 const PROMPTS: &str = "prompts";
+const UNNAMED_PROMPT: &str = "unnamed_prompt";
+const PROMPT_PREFIX: &str = "prompt-";
 const INSTANCES: &str = "instances";
 const COMPARISONS: &str = "comparisons";
 const OBJECTS: &str = "objects";
@@ -26,32 +28,40 @@ pub const ACTUAL: &str = "actual";
 pub const OFFSET: &str = "offset";
 
 pub fn instance(root: &str, prompt_name: &str, id: u32) -> String {
-    format!(
-        "{root}/{PROMPTS}/{}/{INSTANCES}/{id}",
-        escape_prompt(prompt_name)
-    )
+    format!("{root}/{}/{INSTANCES}/{id}", prompt_group(prompt_name))
 }
 
-pub fn escape_prompt(prompt_name: &str) -> String {
+fn prompt_group(prompt_name: &str) -> String {
     if prompt_name.is_empty() {
-        return "_".to_string();
+        UNNAMED_PROMPT.to_string()
+    } else {
+        format!("{PROMPTS}/{}", escape_part(prompt_name))
     }
-    let mut out = String::with_capacity(prompt_name.len());
-    for b in prompt_name.bytes() {
-        if b.is_ascii_alphanumeric() || b == b'-' {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
+}
+
+fn prompt_part(prompt_name: &str) -> String {
+    if prompt_name.is_empty() {
+        UNNAMED_PROMPT.to_string()
+    } else {
+        escape_part(&format!("{PROMPT_PREFIX}{prompt_name}"))
     }
-    out
+}
+
+fn escape_part(part: &str) -> String {
+    match part.strip_suffix('\\') {
+        Some(head) => format!(
+            "{}\\u{{005C}}",
+            rerun::EntityPathPart::new(head).escaped_string()
+        ),
+        None => rerun::EntityPathPart::new(part).escaped_string(),
+    }
 }
 
 pub fn comparison(root: &str, prompt_a: &str, a_id: u32, prompt_b: &str, b_id: u32) -> String {
     format!(
-        "{root}/{COMPARISONS}/{}/{a_id}-{}/{b_id}",
-        escape_prompt(prompt_a),
-        escape_prompt(prompt_b)
+        "{root}/{COMPARISONS}/{}/{a_id}/{}/{b_id}",
+        prompt_part(prompt_a),
+        prompt_part(prompt_b)
     )
 }
 
@@ -72,8 +82,8 @@ pub fn child(base: &str, leaf: &str) -> String {
 /// Paths this module does not build → `None`. The image item sits at `root` itself and has no
 /// recognisable path; the caller classifies it by its primitive.
 pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
-    let is_id = |s: &str| s.parse::<u32>().is_ok();
-    let segments: Vec<&str> = path.split('/').collect();
+    let entity_path = rerun::EntityPath::from(path);
+    let segments: Vec<&str> = entity_path.iter().map(|p| p.unescaped_str()).collect();
     if is_comparison(&segments) {
         return Some(ItemKind::MaskComparison);
     }
@@ -103,22 +113,21 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
 }
 
 fn is_comparison(segments: &[&str]) -> bool {
-    let is_id = |s: &str| s.parse::<u32>().is_ok();
-    let [.., group, prompt_a, a_and_prompt_b, b, leaf] = segments else {
+    let [.., group, prompt_a, a, prompt_b, b, leaf] = segments else {
         return false;
     };
     *group == COMPARISONS
-        && is_escaped_prompt(prompt_a)
-        && a_and_prompt_b
-            .split_once('-')
-            .is_some_and(|(a, prompt_b)| is_id(a) && is_escaped_prompt(prompt_b))
+        && is_prompt_part(prompt_a)
+        && is_id(a)
+        && is_prompt_part(prompt_b)
         && is_id(b)
         && matches!(*leaf, CENTROIDS | LINK | SUMMARY)
 }
 
-fn is_escaped_prompt(s: &str) -> bool {
-    s == "_"
-        || (!s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'%'))
+fn is_prompt_part(s: &str) -> bool {
+    s == UNNAMED_PROMPT || s.starts_with(PROMPT_PREFIX)
+}
+
+fn is_id(s: &str) -> bool {
+    s.parse::<u32>().is_ok()
 }

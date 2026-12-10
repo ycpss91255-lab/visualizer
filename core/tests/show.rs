@@ -287,6 +287,16 @@ fn kind_of_classifies_instance_items_for_any_prompt_name() {
         "50%",
         "red cup",
         "杯",
+        "red_cup",
+        "杯子",
+        "\\",
+        "\\_",
+        "a\\/b",
+        "%5F",
+        "x\\/instances\\/7",
+        "3\\/bbox",
+        "unnamed_prompt",
+        "prompts",
     ];
     for prompt in tricky {
         let seg = Segmentation {
@@ -331,6 +341,12 @@ fn kind_of_classifies_comparison_items_for_any_prompt_names() {
         ("1-2", "3"),
         ("centroids", "link"),
         ("objects", "pose_comparisons"),
+        ("unnamed_prompt", ""),
+        ("", "unnamed_prompt"),
+        ("prompt-cup", "prompt-"),
+        ("1", "2"),
+        ("a\\", "\\"),
+        ("x/comparisons/prompt-a/1/prompt-b/2", "centroids"),
         ("x-1", "y-2"),
         ("50%", "杯"),
     ];
@@ -440,4 +456,28 @@ fn unknown_kind_is_kept_even_with_everything_off() {
 #[test]
 fn empty_input_yields_empty_output() {
     assert!(filter_items(vec![], &all_on()).is_empty());
+}
+
+#[test]
+fn kind_of_classifies_unnamed_prompt_paths() {
+    let cases = [
+        ("camera/image/unnamed_prompt/instances/3", ItemKind::Mask),
+        (
+            "camera/image/unnamed_prompt/instances/3/mask",
+            ItemKind::Mask,
+        ),
+        (
+            "camera/image/unnamed_prompt/instances/3/bbox",
+            ItemKind::Box,
+        ),
+    ];
+    for (path, kind) in cases {
+        let item = LogItem {
+            path: path.to_string(),
+            primitive: Primitive::TextDocument {
+                text: String::new(),
+            },
+        };
+        assert_eq!(kind_of(&item), Some(kind), "{path}");
+    }
 }

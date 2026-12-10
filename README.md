@@ -221,9 +221,9 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 - `ColorImage::new`：驗證過、緊密排列（沒有 row padding）的彩色或單色影像；`data.len() == width * height * channels(format)` 才成功。
 - `Mask::from_mono8`：驗證過的 mono8 mask，0 = 背景、非 0 = 前景；`data.len() == width * height` 才成功。
 - `BBox`：軸對齊的框，單位像素，原點左上，x = 欄、y = 列。
-- `Instance`：`Segmentation` 中的一個物件。`id` 識別 instance，也決定它的 entity path 與顏色；`label` 是類別名稱，可為空；`mask` 為 `None` 表示上游沒有送 mono8 mask（例如只有 RLE）。
-- `Frame`：一張相機影像（對應 vision_interfaces `Frame`）。
-- `Segmentation`：一次請求的分割結果（對應 vision_interfaces `SegmentationResult`）。
+- `Instance`：`Segmentation` 中的一個物件，欄位為 `instance_id`、`mask`、`bbox`、`confidence`（對應 vision_interfaces v0.1.0）。`instance_id` 與所屬 `Segmentation` 的 `prompt_name` 一起決定 entity path、標籤與顏色；`mask` 必填，是 mono8，值為 0／255。
+- `Frame`：一張相機影像（對應 vision_interfaces `Frame`），影像在 `color` 欄位。
+- `Segmentation`：一個 prompt 在一次請求中的分割結果（對應 vision_interfaces `SegmentationResult`），`prompt_name` 可為空。同一次請求的不同 prompt 可以有相同的 `instance_id`。
 - `Point2`：像素座標（影像座標，y 向下）。
 - `CentroidDelta`：mask A、B 的質心與位移，正負號 = B − A。
 - `MaskComparison`：兩個 instance 的 mask 比對（對應 `mask_compare_core::Comparison`），`None` 表示該指標沒有選用或沒有提供。
@@ -254,7 +254,7 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 #### `scene::image`：2D 影像
 
 - `frame_items`：在 `root` 送出一個 `Image`。
-- `segmentation_items`：依輸入順序，每個 instance 先送 annotation context 與 mask（只在有 mask 時），再送 bbox（只在面積非 0 時；空 mask 的 bbox 全為 0，沒有東西可畫）。
+- `segmentation_items`：依輸入順序，每個 instance 一定送 annotation context 與 mask，再送 bbox（只在面積非 0 時；空 mask 的 bbox 全為 0，沒有東西可畫）。標籤用 `style::label_text`，顏色用 `style::object_color`，兩者都以 `(prompt_name, instance_id)` 決定。
 - instance 的像素在它自己的 `SegmentationImage` 裡是 class 1（0 = 背景）。
 - bbox 座標用 `u32 as f32`，只在 2^24 以內是精確值。
 
@@ -278,10 +278,12 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 
 scene 層送出的每個 path 都在這裡組出，`kind_of_path` 也在這裡把它解析回來，所以佈局只需改一處。`root` 一律由呼叫端決定。
 
-- 群組段（接在 `root` 後）：`instances`、`comparisons`、`objects`、`pose_comparisons`。
+- 群組段（接在 `root` 後）：`comparisons`、`objects`、`pose_comparisons`；segmentation 的 instance 先接 prompt 段再接 `instances`：
+  - 非空 `prompt_name` → `{root}/prompts/{escaped}/instances/{id}`。`{escaped}` 是 `rerun::EntityPathPart::escaped_string()` 的單段跳脫：一般字元與非 ASCII 字元原樣保留，`/`、空白、`%` 等標點加反斜線，Rerun 解析回來剛好是一段且等於原名。結尾的 `\` 改寫成 `\u{005C}`，因為 Rerun 0.45 的 tokenizer 在跳脫過的 `\\` 之後會把下一個 byte 也當成被跳脫，吃掉後面的 `/`。
+  - 空 `prompt_name` → `{root}/unnamed_prompt/instances/{id}`；名稱是 `_` 或 `unnamed_prompt` 的 prompt 照常放在 `prompts/` 下，不會衝突。
 - 葉段（接在群組的 `{id}` 段後）：`mask`、`bbox`、`centroids`、`link`、`summary`、`points`、`center`、`plane/outline`、`plane/normal`、`pose`、`target`、`actual`、`offset`。
 - `child(base, leaf)` = `{base}/{leaf}`。
-- `kind_of_path`：依上述佈局由 path 判斷種類，從尾端讀起所以任何 `root` 都適用；會試一段與兩段的葉（`plane/outline`）。`instances/{id}` 本身是 mask 的 annotation context，歸為 mask。不是這個模組組出的 path → `None`；影像 item 就在 `root`，沒有可辨認的 path，由呼叫端依 primitive 判斷。
+- `kind_of_path`：依上述佈局由 path 判斷種類，從尾端讀起所以任何 `root` 都適用；會試一段與兩段的葉（`plane/outline`）。`instances/{id}` 本身是 mask 的 annotation context，歸為 mask。instance 只從尾端解析 `instances/{id}[/mask|/bbox]`，不受 prompt 名稱內容影響，所以看起來像 path 段的 prompt 名稱也不會判斷錯誤。不是這個模組組出的 path → `None`；影像 item 就在 `root`，沒有可辨認的 path，由呼叫端依 primitive 判斷。
 
 ### `vec3`：向量與四元數輔助
 
@@ -295,12 +297,14 @@ scene 層用的最小 f64 三維向量／四元數函式，不依賴外部 crate
 
 顏色、標籤與數字格式、3D 大小集中在一處，方便修改。
 
-- `PALETTE`：固定調色盤（不透明）；`instance_color(id)` = `PALETTE[id % len]`，同一個 id 在每一幀、每種輸入都同色。先在 u32 取餘數，索引不受 `usize` 寬度影響。
+- `PALETTE`：固定調色盤（不透明）。
+- `instance_color(id)` = `PALETTE[id % len]`，用於 `ObjectGeometry`（點雲、中心、平面），同一個 id 在每一幀都同色。先在 u32 取餘數，索引不受 `usize` 寬度影響。
+- `object_color(prompt_name, id)`：segmentation instance 的顏色。以 `prompt_name` 的 FNV-1a 雜湊決定調色盤起點，再依 id 依序取色：同一個 `(prompt, id)` 顏色固定，同一 prompt 下連續 id 顏色不同。
 - `COMPARISON_A_COLOR`／`COMPARISON_B_COLOR`：mask 比對中 A、B 質心的顏色。
 - `AXIS_COLORS`：姿態軸 x、y、z 的顏色；`TARGET_AXIS_COLORS`：目標姿態軸（半透明）；`POSE_OFFSET_COLOR`：目標 → 實際連線。
 - `AXIS_LABELS`：姿態軸標籤，順序同 `AXIS_COLORS`。
-- `id_text`：`"#{id}"`，物件或沒有 label 的 instance 的名稱。
-- `label_text`：`"{label} {confidence:.2}"`；label 為空 → `"#{id}"`；信心值非有限 → `"?"`；有限值不 clamp。
+- `id_text`：`"#{id}"`，物件與 instance 名稱中的 id 部分。
+- `label_text(prompt_name, id, confidence)`：`"{prompt_name} #{id} {confidence:.2}"`，例 `cup #3 0.87`；`prompt_name` 為空 → `"#{id} {confidence:.2}"`；信心值非有限 → `?`；有限值不 clamp。
 - `comparison_point_labels`：`["A #{a_id}", "B #{b_id}"]`。
 - `px_text`：`"{value:.1} px"`，非有限 → `"? px"`；`metres_text`：`"{value:.3} m"`，非有限 → `"? m"`。
 - `fixed_text`：`decimals` 位小數，非有限 → `?`；四捨五入後為 0 的值不帶負號（`-0.00001` → `0.0`）。

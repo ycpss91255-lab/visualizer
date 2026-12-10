@@ -17,6 +17,14 @@ pub fn instance_color(id: u32) -> Rgba {
     PALETTE[(id % PALETTE.len() as u32) as usize]
 }
 
+pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
+    let offset = prompt_name.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let len = PALETTE.len() as u32;
+    PALETTE[((offset % len + id % len) % len) as usize]
+}
+
 pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
 pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
 
@@ -30,11 +38,11 @@ pub fn id_text(id: u32) -> String {
     format!("#{id}")
 }
 
-pub fn label_text(id: u32, label: &str, confidence: f32) -> String {
-    let name = if label.is_empty() {
+pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
+    let name = if prompt_name.is_empty() {
         id_text(id)
     } else {
-        label.to_string()
+        format!("{prompt_name} {}", id_text(id))
     };
     format!("{name} {}", fixed_text(f64::from(confidence), 2))
 }

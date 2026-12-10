@@ -136,11 +136,10 @@ pub struct BBox {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
-    pub id: u32,
-    pub label: String,
-    pub confidence: f32,
+    pub instance_id: u32,
+    pub mask: Mask,
     pub bbox: BBox,
-    pub mask: Option<Mask>,
+    pub confidence: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -148,12 +147,13 @@ pub struct Frame {
     pub request_id: String,
     pub stamp_ns: i64,
     pub frame_id: String,
-    pub image: ColorImage,
+    pub color: ColorImage,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segmentation {
     pub request_id: String,
+    pub prompt_name: String,
     pub instances: Vec<Instance>,
 }
 

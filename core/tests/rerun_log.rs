@@ -43,7 +43,7 @@ fn frame() -> Frame {
         request_id: "req-1".to_string(),
         stamp_ns: 1,
         frame_id: "camera_color_optical_frame".to_string(),
-        image: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
+        color: ColorImage::new(3, 2, PixelFormat::Rgb8, (0..18).collect()).expect("valid image"),
     }
 }
 
@@ -51,10 +51,10 @@ fn segmentation() -> Segmentation {
     let mask = Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask");
     Segmentation {
         request_id: "req-1".to_string(),
+        prompt_name: "cup".into(),
         instances: vec![
             Instance {
-                id: 3,
-                label: "cup".into(),
+                instance_id: 3,
                 confidence: 0.87,
                 bbox: BBox {
                     x: 10,
@@ -62,11 +62,10 @@ fn segmentation() -> Segmentation {
                     w: 30,
                     h: 40,
                 },
-                mask: Some(mask),
+                mask,
             },
             Instance {
-                id: 4,
-                label: "bowl".into(),
+                instance_id: 4,
                 confidence: 0.5,
                 bbox: BBox {
                     x: 1,
@@ -74,7 +73,7 @@ fn segmentation() -> Segmentation {
                     w: 3,
                     h: 5,
                 },
-                mask: None,
+                mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
             },
         ],
     }
@@ -120,7 +119,7 @@ fn logged_entity_paths_equal_item_paths() {
         .map(|c| c.entity_path().clone())
         .collect();
     assert_eq!(logged, expected);
-    assert_eq!(expected.len(), 5);
+    assert_eq!(expected.len(), 7);
 }
 
 #[test]
@@ -138,7 +137,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     let items = segmentation_items(ROOT, &segmentation());
     let bbox_item = items
         .iter()
-        .find(|i| i.path == "camera/image/instances/3/bbox")
+        .find(|i| i.path == "camera/image/prompts/cup/instances/3/bbox")
         .expect("bbox item");
     let colour = match &bbox_item.primitive {
         visualizer_core::scene::Primitive::Boxes2D { colors, .. } => colors[0],
@@ -152,7 +151,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     let chunk = &chunks[0];
     assert_eq!(
         chunk.entity_path(),
-        &EntityPath::from("camera/image/instances/3/bbox")
+        &EntityPath::from("camera/image/prompts/cup/instances/3/bbox")
     );
 
     let centers: Vec<[f32; 2]> = chunk
@@ -178,7 +177,7 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
 
     assert_eq!(centers, vec![[25.0, 40.0]]);
     assert_eq!(half_sizes, vec![[15.0, 20.0]]);
-    assert_eq!(labels, vec!["cup 0.87".to_string()]);
+    assert_eq!(labels, vec!["cup #3 0.87".to_string()]);
     assert_eq!(colours, vec![colour]);
 }
 
@@ -465,7 +464,7 @@ fn log_items_at_some_index_puts_every_chunk_on_that_sequence_value() {
     let (rec, storage) = memory_recording();
     log_items_at(&rec, "request", Some(7), &items).expect("log at 7");
     let chunks = data_chunks(&storage);
-    assert_eq!(chunks.len(), 5, "fixture logs 5 entities");
+    assert_eq!(chunks.len(), 7, "fixture logs 7 entities");
     for chunk in &chunks {
         let values = timeline_values(chunk, "request")
             .unwrap_or_else(|| panic!("{} has no 'request' timeline", chunk.entity_path()));
@@ -516,6 +515,75 @@ fn log_items_at_logs_at_the_item_paths() {
     let logged: BTreeSet<EntityPath> = data_chunks(&storage)
         .iter()
         .map(|c| c.entity_path().clone())
+        .collect();
+    assert_eq!(logged, expected);
+}
+
+#[test]
+fn prompt_names_are_read_back_from_rerun_as_one_part() {
+    let prompts = [
+        "red_cup",
+        "杯子",
+        "a/b",
+        "x/instances/7/mask",
+        "red cup",
+        "50%",
+        "",
+    ];
+    let mut items = Vec::new();
+    for prompt in prompts {
+        items.extend(segmentation_items(
+            ROOT,
+            &Segmentation {
+                request_id: "req-1".to_string(),
+                prompt_name: prompt.to_string(),
+                instances: vec![Instance {
+                    instance_id: 3,
+                    mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
+                    bbox: BBox {
+                        x: 0,
+                        y: 0,
+                        w: 1,
+                        h: 1,
+                    },
+                    confidence: 0.5,
+                }],
+            },
+        ));
+    }
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+    let logged: BTreeSet<Vec<String>> = data_chunks(&storage)
+        .iter()
+        .map(|chunk| {
+            chunk
+                .entity_path()
+                .iter()
+                .map(|part| part.unescaped_str().to_string())
+                .collect()
+        })
+        .collect();
+    let expected: BTreeSet<Vec<String>> = prompts
+        .iter()
+        .flat_map(|prompt| {
+            let group: &[&str] = if prompt.is_empty() {
+                &["unnamed_prompt"]
+            } else {
+                &["prompts", prompt]
+            };
+            let base: Vec<String> = ["camera", "image"]
+                .iter()
+                .chain(group)
+                .chain(&["instances", "3"])
+                .map(|s| s.to_string())
+                .collect();
+            let leaf = |name: &str| {
+                let mut path = base.clone();
+                path.push(name.to_string());
+                path
+            };
+            [base.clone(), leaf("mask"), leaf("bbox")]
+        })
         .collect();
     assert_eq!(logged, expected);
 }

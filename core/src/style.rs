@@ -33,11 +33,6 @@ pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     PALETTE[((offset % len + id % len) % len) as usize]
 }
 
-/// Colour of mask A's centroid in a comparison.
-pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
-/// Colour of mask B's centroid in a comparison.
-pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
-
 /// Pose axis colours x, y, z.
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
 /// Target pose axis colours x, y, z (half transparent).
@@ -56,16 +51,19 @@ pub fn id_text(id: u32) -> String {
 }
 
 pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
-    let name = if prompt_name.is_empty() {
-        id_text(id)
-    } else {
-        format!("{prompt_name} {}", id_text(id))
-    };
-    format!("{name} {}", fixed_text(f64::from(confidence), 2))
+    format!(
+        "{} {}",
+        object_text(prompt_name, id),
+        fixed_text(f64::from(confidence), 2)
+    )
 }
 
 pub fn object_text(prompt_name: &str, id: u32) -> String {
-    format!("{prompt_name} {}", id_text(id))
+    if prompt_name.is_empty() {
+        id_text(id)
+    } else {
+        format!("{prompt_name} {}", id_text(id))
+    }
 }
 
 /// Pixel distance: `"{value:.1} px"`, `"? px"` when non-finite.

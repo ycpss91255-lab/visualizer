@@ -1,0 +1,158 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Parameters for visualizer",
+  "type": "object",
+  "definitions": {
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "qos": {
+      "type": "object",
+      "properties": {
+        "reliability": {
+          "type": "string",
+          "enum": [
+            "reliable",
+            "best_effort"
+          ]
+        },
+        "durability": {
+          "type": "string",
+          "enum": [
+            "volatile",
+            "transient_local"
+          ]
+        },
+        "history": {
+          "type": "string",
+          "enum": [
+            "keep_last",
+            "keep_all"
+          ]
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "reliability",
+        "durability",
+        "history",
+        "depth"
+      ],
+      "additionalProperties": false
+    },
+    "visualizer": {
+      "type": "object",
+      "properties": {
+        "topics": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "$ref": "#/definitions/topic"
+                },
+                "segmentation": {
+                  "$ref": "#/definitions/topic"
+                },
+                "mask_comparisons": {
+                  "$ref": "#/definitions/topic"
+                },
+                "object_geometries": {
+                  "$ref": "#/definitions/topic"
+                },
+                "object_poses": {
+                  "$ref": "#/definitions/topic"
+                },
+                "pose_comparisons": {
+                  "$ref": "#/definitions/topic"
+                }
+              },
+              "required": [
+                "frame",
+                "segmentation",
+                "mask_comparisons",
+                "object_geometries",
+                "object_poses",
+                "pose_comparisons"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "input"
+          ],
+          "additionalProperties": false
+        },
+        "qos": {
+          "type": "object",
+          "properties": {
+            "input": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "$ref": "#/definitions/qos"
+                },
+                "segmentation": {
+                  "$ref": "#/definitions/qos"
+                },
+                "mask_comparisons": {
+                  "$ref": "#/definitions/qos"
+                },
+                "object_geometries": {
+                  "$ref": "#/definitions/qos"
+                },
+                "object_poses": {
+                  "$ref": "#/definitions/qos"
+                },
+                "pose_comparisons": {
+                  "$ref": "#/definitions/qos"
+                }
+              },
+              "required": [
+                "frame",
+                "segmentation",
+                "mask_comparisons",
+                "object_geometries",
+                "object_poses",
+                "pose_comparisons"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "input"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "topics",
+        "qos"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "/**": {
+      "type": "object",
+      "properties": {
+        "ros__parameters": {
+          "$ref": "#/definitions/visualizer"
+        }
+      },
+      "required": [
+        "ros__parameters"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "/**"
+  ],
+  "additionalProperties": false
+}

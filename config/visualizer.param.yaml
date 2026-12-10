@@ -1,0 +1,42 @@
+/**:
+  ros__parameters:
+    topics:
+      input:
+        frame: ~/input/frame
+        segmentation: ~/input/segmentation
+        mask_comparisons: ~/input/mask_comparisons
+        object_geometries: ~/input/object_geometries
+        object_poses: ~/input/object_poses
+        pose_comparisons: ~/input/pose_comparisons
+    qos:
+      input:
+        frame:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        segmentation:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        mask_comparisons:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        object_geometries:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        object_poses:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10
+        pose_comparisons:
+          reliability: reliable
+          durability: volatile
+          history: keep_last
+          depth: 10

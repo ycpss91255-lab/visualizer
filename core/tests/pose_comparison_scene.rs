@@ -91,9 +91,11 @@ fn text(item: &LogItem) -> &str {
 fn pose(id: u32, position: [f64; 3], orientation: [f64; 4]) -> ObjectPose {
     ObjectPose {
         request_id: "req-1".to_string(),
-        id,
+        prompt_name: "cup".to_string(),
+        instance_id: id,
         position,
         orientation,
+        normal: [0.0, 0.0, -1.0],
     }
 }
 

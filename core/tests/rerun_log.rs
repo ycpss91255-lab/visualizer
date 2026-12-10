@@ -17,7 +17,7 @@ use visualizer_core::scene::{
 use visualizer_core::style::Style3D;
 use visualizer_core::{
     BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
-    PixelFormat, Plane, PoseComparison, Segmentation,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -267,19 +267,21 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
     };
     let objects = [ObjectGeometry {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
+        centroid: [0.1, 0.2, 1.05],
         points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
-        center: [0.1, 0.2, 1.05],
-        plane: Some(Plane {
-            normal: [0.0, 0.0, -1.0],
-            d: 1.0,
-        }),
+        plane: [0.0, 0.0, -1.0, 1.0],
+        plane_inlier_ratio: 0.85,
+        plane_rmse: 0.004,
     }];
     let poses = [ObjectPose {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
         position: [0.1, 0.2, 1.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
     }];
     let mut items = geometry_items(ROOT, &objects, &style);
     items.extend(pose_items(ROOT, &poses, &style));
@@ -294,8 +296,7 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
         .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
-    assert_eq!(expected.len(), 5);
+    assert_eq!(expected.len(), 6);
     assert_eq!(
         chunks.iter().map(Chunk::num_rows).sum::<usize>(),
         items.len()
@@ -314,15 +315,19 @@ fn pose_comparison_items_are_logged_at_their_paths() {
         id: 7,
         target: ObjectPose {
             request_id: "req-1".to_string(),
-            id: 7,
+            prompt_name: "cup".to_string(),
+            instance_id: 7,
             position: [0.0, 0.0, 1.0],
             orientation: [0.0, 0.0, 0.0, 1.0],
+            normal: [0.0, 0.0, -1.0],
         },
         actual: ObjectPose {
             request_id: "req-1".to_string(),
-            id: 7,
+            prompt_name: "cup".to_string(),
+            instance_id: 7,
             position: [0.03, -0.04, 1.0],
             orientation: [0.0, 0.0, h, h],
+            normal: [0.0, 0.0, -1.0],
         },
         dx: 0.03,
         dy: -0.04,
@@ -447,10 +452,13 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
     };
     let objects = [ObjectGeometry {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
+        centroid: [0.0, 0.0, 1.0],
         points: vec![[0.0, 0.0, 1.0]],
-        center: [0.0, 0.0, 1.0],
-        plane: None,
+        plane: [f64::NAN; 4],
+        plane_inlier_ratio: f64::NAN,
+        plane_rmse: f64::NAN,
     }];
     let items = geometry_items(ROOT, &objects, &style);
     let points_item = items

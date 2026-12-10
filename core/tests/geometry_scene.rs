@@ -1,9 +1,11 @@
 //! Known-answer tests for `geometry_items` / `pose_items` (API contract: "Cycle 5" [暫定]).
 //! Camera optical frame, metres. Floats compared with tolerance 1e-5.
 
+use std::collections::BTreeSet;
+
 use visualizer_core::scene::{geometry_items, pose_items, LogItem, Primitive, Rgba};
-use visualizer_core::style::{instance_color, Style3D};
-use visualizer_core::{ObjectGeometry, ObjectPose, Plane};
+use visualizer_core::style::{object_color, Style3D};
+use visualizer_core::{ObjectGeometry, ObjectPose};
 
 const ROOT: &str = "scene";
 const TOL: f32 = 1e-5;
@@ -53,10 +55,13 @@ fn points3d(item: &LogItem) -> (&[[f32; 3]], &[String], &[Rgba]) {
     }
 }
 
-/// (strips, colors) of a LineStrips3D item.
-fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[Rgba]) {
+fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[String], &[Rgba]) {
     match &item.primitive {
-        Primitive::LineStrips3D { strips, colors, .. } => (strips.as_slice(), colors.as_slice()),
+        Primitive::LineStrips3D {
+            strips,
+            labels,
+            colors,
+        } => (strips.as_slice(), labels.as_slice(), colors.as_slice()),
         other => panic!("expected LineStrips3D at {}, got {other:?}", item.path),
     }
 }
@@ -82,255 +87,149 @@ fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     }
 }
 
+const NO_PLANE: [f64; 4] = [f64::NAN; 4];
+const CENTER: [f64; 3] = [0.1, 0.2, 1.05];
+const BASE: &str = "scene/prompts/cup/objects/4";
+
 fn object(
-    id: u32,
+    prompt_name: &str,
+    instance_id: u32,
     points: Vec<[f32; 3]>,
-    center: [f64; 3],
-    plane: Option<Plane>,
+    centroid: [f64; 3],
+    plane: [f64; 4],
 ) -> ObjectGeometry {
     ObjectGeometry {
         request_id: "req-1".to_string(),
-        id,
+        prompt_name: prompt_name.to_string(),
+        instance_id,
+        centroid,
         points,
-        center,
         plane,
+        plane_inlier_ratio: 0.85,
+        plane_rmse: 0.004,
     }
 }
 
-fn plane(normal: [f64; 3], d: f64) -> Option<Plane> {
-    Some(Plane { normal, d })
+fn cup(points: Vec<[f32; 3]>, centroid: [f64; 3], plane: [f64; 4]) -> ObjectGeometry {
+    object("cup", 4, points, centroid, plane)
 }
 
-const CENTER: [f64; 3] = [0.1, 0.2, 1.05];
+fn geometry(objects: &[ObjectGeometry]) -> Vec<LogItem> {
+    geometry_items(ROOT, objects, &STYLE)
+}
 
-fn outline_of(items: &[LogItem], id: u32) -> Vec<[f32; 3]> {
-    let (strips, _) = strips3d(item(items, &format!("{ROOT}/objects/{id}/plane/outline")));
-    assert_eq!(strips.len(), 1, "exactly one strip");
+fn outline_of(items: &[LogItem]) -> Vec<[f32; 3]> {
+    let (strips, _, _) = strips3d(item(items, &format!("{BASE}/plane/outline")));
+    assert_eq!(strips.len(), 1);
     strips[0].clone()
 }
 
-fn normal_of(items: &[LogItem], id: u32) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
-    let (origins, vectors, _, _) =
-        arrows3d(item(items, &format!("{ROOT}/objects/{id}/plane/normal")));
+fn outline_label(o: ObjectGeometry) -> String {
+    let items = geometry(&[o]);
+    let (_, labels, _) = strips3d(item(&items, &format!("{BASE}/plane/outline")));
+    assert_eq!(labels.len(), 1);
+    labels[0].clone()
+}
+
+fn normal_of(items: &[LogItem]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let (origins, vectors, _, _) = arrows3d(item(items, &format!("{BASE}/plane/normal")));
     (origins.to_vec(), vectors.to_vec())
 }
 
-// ---------- geometry: paths, points, center ----------
+fn rerun_parts(path: &str) -> Vec<String> {
+    rerun::EntityPath::from(path)
+        .iter()
+        .map(|part| part.unescaped_str().to_string())
+        .collect()
+}
 
 #[test]
-fn geometry_with_plane_yields_points_center_outline_normal_in_order() {
-    let items = geometry_items(
-        ROOT,
-        &[object(
-            4,
-            vec![[0.0, 0.0, 1.0]],
-            CENTER,
-            plane([0.0, 0.0, -1.0], 1.0),
-        )],
-        &STYLE,
-    );
+fn geometry_with_plane_yields_points_center_outline_normal_under_its_prompt() {
+    let items = geometry(&[cup(vec![[0.0, 0.0, 1.0]], CENTER, [0.0, 0.0, -1.0, 1.0])]);
     assert_eq!(
         paths(&items),
         vec![
-            "scene/objects/4/points",
-            "scene/objects/4/center",
-            "scene/objects/4/plane/outline",
-            "scene/objects/4/plane/normal"
+            "scene/prompts/cup/objects/4/points",
+            "scene/prompts/cup/objects/4/center",
+            "scene/prompts/cup/objects/4/plane/outline",
+            "scene/prompts/cup/objects/4/plane/normal"
         ]
     );
 }
 
 #[test]
-fn points_item_has_all_points_no_labels_and_instance_colour() {
-    let pts = vec![[0.1, 0.2, 0.9], [-0.3, 0.0, 1.2], [0.0, 0.5, 2.0]];
-    let items = geometry_items(ROOT, &[object(4, pts.clone(), CENTER, None)], &STYLE);
-    let (positions, labels, colors) = points3d(item(&items, "scene/objects/4/points"));
-    assert_eq!(positions, &pts[..], "points passed through exactly");
-    assert!(labels.is_empty());
-    assert_eq!(colors, &[instance_color(4)]);
-}
-
-#[test]
-fn center_item_is_one_point_labelled_with_id() {
-    let items = geometry_items(
-        ROOT,
-        &[object(4, vec![[0.0, 0.0, 1.0]], CENTER, None)],
-        &STYLE,
-    );
-    let (positions, labels, colors) = points3d(item(&items, "scene/objects/4/center"));
-    assert_vec3_eq(positions, &[[0.1, 0.2, 1.05]]);
-    assert_eq!(labels, &["#4".to_string()]);
-    assert_eq!(colors, &[instance_color(4)]);
-}
-
-#[test]
-fn empty_points_omit_points_item() {
-    let items = geometry_items(ROOT, &[object(4, vec![], CENTER, None)], &STYLE);
-    assert_eq!(paths(&items), vec!["scene/objects/4/center"]);
-}
-
-#[test]
-fn plane_none_yields_no_plane_items() {
-    let items = geometry_items(
-        ROOT,
-        &[object(4, vec![[0.0, 0.0, 1.0]], CENTER, None)],
-        &STYLE,
-    );
+fn empty_prompt_name_goes_under_unnamed_prompt() {
+    let items = geometry(&[object(
+        "",
+        4,
+        vec![[0.0, 0.0, 1.0]],
+        CENTER,
+        [0.0, 0.0, -1.0, 1.0],
+    )]);
     assert_eq!(
         paths(&items),
-        vec!["scene/objects/4/points", "scene/objects/4/center"]
+        vec![
+            "scene/unnamed_prompt/objects/4/points",
+            "scene/unnamed_prompt/objects/4/center",
+            "scene/unnamed_prompt/objects/4/plane/outline",
+            "scene/unnamed_prompt/objects/4/plane/normal"
+        ]
     );
 }
 
-// ---------- geometry: plane ----------
-
 #[test]
-fn plane_z1_with_negative_normal_projects_center_and_builds_outline() {
-    // n = (0,0,-1), d = 1 -> plane z = 1. c' = (0.1, 0.2, 1.0).
-    // u = normalize(n × X) = (0,-1,0); v = n × u = (-1,0,0); h = 0.5.
-    let items = geometry_items(
-        ROOT,
-        &[object(4, vec![], CENTER, plane([0.0, 0.0, -1.0], 1.0))],
-        &STYLE,
-    );
-    assert_vec3_eq(
-        &outline_of(&items, 4),
-        &[
-            [-0.4, -0.3, 1.0],
-            [-0.4, 0.7, 1.0],
-            [0.6, 0.7, 1.0],
-            [0.6, -0.3, 1.0],
-            [-0.4, -0.3, 1.0],
-        ],
-    );
-    let (origins, vectors) = normal_of(&items, 4);
-    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
-    assert_vec3_eq(&vectors, &[[0.0, 0.0, -0.2]]);
-}
-
-#[test]
-fn plane_z1_with_positive_normal_projects_center_and_builds_outline() {
-    // n = (0,0,1), d = -1 -> plane z = 1. u = (0,1,0); v = (-1,0,0).
-    let items = geometry_items(
-        ROOT,
-        &[object(4, vec![], CENTER, plane([0.0, 0.0, 1.0], -1.0))],
-        &STYLE,
-    );
-    let expected_outline = [
-        [-0.4, 0.7, 1.0],
-        [-0.4, -0.3, 1.0],
-        [0.6, -0.3, 1.0],
-        [0.6, 0.7, 1.0],
-        [-0.4, 0.7, 1.0],
+fn prompt_name_uses_rerun_single_part_escaping() {
+    let cases = [
+        ("red_cup", "red_cup"),
+        ("杯子", "杯子"),
+        ("_", "_"),
+        ("a/b", r"a\/b"),
+        ("red cup", r"red\ cup"),
     ];
-    assert_vec3_eq(&outline_of(&items, 4), &expected_outline);
-    let (origins, vectors) = normal_of(&items, 4);
-    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
-    assert_vec3_eq(&vectors, &[[0.0, 0.0, 0.2]]);
-}
-
-#[test]
-fn non_unit_normal_is_normalised_with_d_scaled() {
-    // n = (0,0,2), d = -2 is the same plane as (0,0,1), d = -1.
-    let items = geometry_items(
-        ROOT,
-        &[object(4, vec![], CENTER, plane([0.0, 0.0, 2.0], -2.0))],
-        &STYLE,
-    );
-    assert_vec3_eq(
-        &outline_of(&items, 4),
-        &[
-            [-0.4, 0.7, 1.0],
-            [-0.4, -0.3, 1.0],
-            [0.6, -0.3, 1.0],
-            [0.6, 0.7, 1.0],
-            [-0.4, 0.7, 1.0],
-        ],
-    );
-    let (origins, vectors) = normal_of(&items, 4);
-    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
-    assert_vec3_eq(&vectors, &[[0.0, 0.0, 0.2]]);
-}
-
-#[test]
-fn normal_near_x_axis_uses_y_for_basis() {
-    // n = (1,0,0), d = -2 -> plane x = 2; |n·X| = 1 > 0.9 -> u = normalize(n × Y) = (0,0,1); v = n × u = (0,-1,0).
-    // c = (2.5, 0.1, 0.3) -> c' = (2.0, 0.1, 0.3).
-    let items = geometry_items(
-        ROOT,
-        &[object(
-            4,
-            vec![],
-            [2.5, 0.1, 0.3],
-            plane([1.0, 0.0, 0.0], -2.0),
-        )],
-        &STYLE,
-    );
-    assert_vec3_eq(
-        &outline_of(&items, 4),
-        &[
-            [2.0, -0.4, 0.8],
-            [2.0, -0.4, -0.2],
-            [2.0, 0.6, -0.2],
-            [2.0, 0.6, 0.8],
-            [2.0, -0.4, 0.8],
-        ],
-    );
-    let (origins, vectors) = normal_of(&items, 4);
-    assert_vec3_eq(&origins, &[[2.0, 0.1, 0.3]]);
-    assert_vec3_eq(&vectors, &[[0.2, 0.0, 0.0]]);
-}
-
-#[test]
-fn outline_is_closed_and_plane_items_use_instance_colour() {
-    let items = geometry_items(
-        ROOT,
-        &[object(6, vec![], CENTER, plane([0.0, 0.0, -1.0], 1.0))],
-        &STYLE,
-    );
-    let outline = outline_of(&items, 6);
-    assert_eq!(outline.len(), 5);
-    assert_eq!(outline[0], outline[4], "strip is closed");
-    let (_, colors) = strips3d(item(&items, "scene/objects/6/plane/outline"));
-    assert_eq!(colors, &[instance_color(6)]);
-    let (_, _, _, colors) = arrows3d(item(&items, "scene/objects/6/plane/normal"));
-    assert_eq!(colors, &[instance_color(6)]);
-}
-
-#[test]
-fn degenerate_planes_yield_no_plane_items() {
-    for normal in [
-        [0.0, 0.0, 0.0],
-        [f64::NAN, 0.0, 1.0],
-        [0.0, f64::INFINITY, 0.0],
-    ] {
-        let items = geometry_items(
-            ROOT,
-            &[object(4, vec![], CENTER, plane(normal, 1.0))],
-            &STYLE,
-        );
+    for (prompt, escaped) in cases {
+        let items = geometry(&[object(prompt, 4, vec![], CENTER, NO_PLANE)]);
         assert_eq!(
             paths(&items),
-            vec!["scene/objects/4/center"],
-            "normal {normal:?}"
+            vec![format!("scene/prompts/{escaped}/objects/4/center")],
+            "prompt {prompt:?}"
+        );
+        assert_eq!(
+            rerun_parts(&items[0].path),
+            ["scene", "prompts", prompt, "objects", "4", "center"]
         );
     }
 }
 
 #[test]
+fn same_id_under_different_prompts_never_shares_a_path() {
+    let prompts = ["cup", "bowl", "", "_", "unnamed_prompt", "a/b", r"a\/b"];
+    let objects: Vec<ObjectGeometry> = prompts
+        .iter()
+        .map(|p| object(p, 4, vec![[0.0, 0.0, 1.0]], CENTER, [0.0, 0.0, -1.0, 1.0]))
+        .collect();
+    let items = geometry(&objects);
+    assert_eq!(items.len(), 4 * prompts.len());
+    let unique: BTreeSet<rerun::EntityPath> = items
+        .iter()
+        .map(|i| rerun::EntityPath::from(i.path.as_str()))
+        .collect();
+    assert_eq!(unique.len(), items.len());
+}
+
+#[test]
 fn multiple_objects_follow_input_order() {
     let objs = [
-        object(9, vec![[0.0, 0.0, 1.0]], CENTER, None),
-        object(2, vec![], CENTER, plane([0.0, 0.0, 1.0], -1.0)),
+        object("cup", 9, vec![[0.0, 0.0, 1.0]], CENTER, NO_PLANE),
+        object("bowl", 2, vec![], CENTER, [0.0, 0.0, 1.0, -1.0]),
     ];
     assert_eq!(
-        paths(&geometry_items(ROOT, &objs, &STYLE)),
+        paths(&geometry(&objs)),
         vec![
-            "scene/objects/9/points",
-            "scene/objects/9/center",
-            "scene/objects/2/center",
-            "scene/objects/2/plane/outline",
-            "scene/objects/2/plane/normal",
+            "scene/prompts/cup/objects/9/points",
+            "scene/prompts/cup/objects/9/center",
+            "scene/prompts/bowl/objects/2/center",
+            "scene/prompts/bowl/objects/2/plane/outline",
+            "scene/prompts/bowl/objects/2/plane/normal",
         ]
     );
 }
@@ -340,109 +239,45 @@ fn geometry_root_is_chosen_by_caller_and_empty_slice_is_empty() {
     assert_eq!(
         paths(&geometry_items(
             "x/y",
-            &[object(1, vec![], CENTER, None)],
+            &[cup(vec![], CENTER, NO_PLANE)],
             &STYLE
         )),
-        vec!["x/y/objects/1/center"]
+        vec!["x/y/prompts/cup/objects/4/center"]
     );
-    assert!(geometry_items(ROOT, &[], &STYLE).is_empty());
-}
-
-// ---------- pose ----------
-
-const RED: Rgba = [255, 0, 0, 255];
-const GREEN: Rgba = [0, 255, 0, 255];
-const BLUE: Rgba = [0, 0, 255, 255];
-
-fn pose(id: u32, orientation: [f64; 4]) -> ObjectPose {
-    ObjectPose {
-        request_id: "req-1".to_string(),
-        id,
-        position: [1.0, 2.0, 3.0],
-        orientation,
-    }
-}
-
-fn pose_vectors(items: &[LogItem], id: u32) -> Vec<[f32; 3]> {
-    let (origins, vectors, _, _) = arrows3d(item(items, &format!("{ROOT}/objects/{id}/pose")));
-    assert_vec3_eq(origins, &[[1.0, 2.0, 3.0]; 3]);
-    vectors.to_vec()
+    assert!(geometry(&[]).is_empty());
 }
 
 #[test]
-fn identity_pose_yields_axes_along_unit_vectors() {
-    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 0.0, 1.0])], &STYLE);
-    assert_eq!(paths(&items), vec!["scene/objects/5/pose"]);
-    assert_vec3_eq(
-        &pose_vectors(&items, 5),
-        &[[0.2, 0.0, 0.0], [0.0, 0.2, 0.0], [0.0, 0.0, 0.2]],
-    );
+fn points_item_has_all_points_no_labels_and_object_colour() {
+    let pts = vec![[0.1, 0.2, 0.9], [-0.3, 0.0, 1.2], [0.0, 0.5, 2.0]];
+    let items = geometry(&[cup(pts.clone(), CENTER, NO_PLANE)]);
+    let (positions, labels, colors) = points3d(item(&items, &format!("{BASE}/points")));
+    assert_eq!(positions, &pts[..]);
+    assert!(labels.is_empty());
+    assert_eq!(colors, &[object_color("cup", 4)]);
 }
 
 #[test]
-fn pose_axes_have_xyz_labels_and_rgb_colours() {
-    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 0.0, 1.0])], &STYLE);
-    let (_, _, labels, colors) = arrows3d(&items[0]);
-    assert_eq!(labels, &["x".to_string(), "y".to_string(), "z".to_string()]);
-    assert_eq!(colors, &[RED, GREEN, BLUE]);
+fn center_item_is_the_centroid_labelled_with_prompt_and_id() {
+    let items = geometry(&[cup(vec![], CENTER, NO_PLANE)]);
+    let (positions, labels, colors) = points3d(item(&items, &format!("{BASE}/center")));
+    assert_vec3_eq(positions, &[[0.1, 0.2, 1.05]]);
+    assert_eq!(labels, &["cup #4".to_string()]);
+    assert_eq!(colors, &[object_color("cup", 4)]);
 }
 
 #[test]
-fn rotation_90_about_z_maps_x_to_y_and_y_to_minus_x() {
-    let h = std::f64::consts::FRAC_1_SQRT_2;
-    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, h, h])], &STYLE);
-    assert_vec3_eq(
-        &pose_vectors(&items, 5),
-        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
-    );
+fn empty_prompt_center_label_has_no_leading_space() {
+    let items = geometry(&[object("", 4, vec![], CENTER, NO_PLANE)]);
+    let (_, labels, _) = points3d(&items[0]);
+    assert_eq!(labels, &["#4".to_string()]);
 }
 
 #[test]
-fn non_unit_quaternion_is_normalised() {
-    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 2.0, 2.0])], &STYLE);
-    assert_vec3_eq(
-        &pose_vectors(&items, 5),
-        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
-    );
+fn empty_points_omit_points_item() {
+    let items = geometry(&[cup(vec![], CENTER, NO_PLANE)]);
+    assert_eq!(paths(&items), vec![format!("{BASE}/center")]);
 }
-
-#[test]
-fn zero_or_non_finite_quaternion_yields_no_item() {
-    for q in [
-        [0.0, 0.0, 0.0, 0.0],
-        [f64::NAN, 0.0, 0.0, 1.0],
-        [0.0, 0.0, f64::INFINITY, 1.0],
-    ] {
-        assert!(
-            pose_items(ROOT, &[pose(5, q)], &STYLE).is_empty(),
-            "quaternion {q:?}"
-        );
-    }
-}
-
-#[test]
-fn multiple_poses_follow_input_order_and_skip_invalid() {
-    let poses = [
-        pose(3, [0.0, 0.0, 0.0, 1.0]),
-        pose(8, [0.0; 4]),
-        pose(1, [0.0, 0.0, 0.0, 1.0]),
-    ];
-    assert_eq!(
-        paths(&pose_items(ROOT, &poses, &STYLE)),
-        vec!["scene/objects/3/pose", "scene/objects/1/pose"]
-    );
-}
-
-#[test]
-fn pose_root_is_chosen_by_caller_and_empty_slice_is_empty() {
-    assert_eq!(
-        paths(&pose_items("a", &[pose(2, [0.0, 0.0, 0.0, 1.0])], &STYLE)),
-        vec!["a/objects/2/pose"]
-    );
-    assert!(pose_items(ROOT, &[], &STYLE).is_empty());
-}
-
-// --- Cycle 8 robustness rules [暫定] ---
 
 #[test]
 fn non_finite_points_are_dropped() {
@@ -453,89 +288,418 @@ fn non_finite_points_are_dropped() {
         [0.0, 0.0, f32::NEG_INFINITY],
         [1.0, 1.0, 1.0],
     ];
-    let items = geometry_items(ROOT, &[object(4, pts, CENTER, None)], &STYLE);
-    let (positions, _, _) = points3d(item(&items, "scene/objects/4/points"));
+    let items = geometry(&[cup(pts, CENTER, NO_PLANE)]);
+    let (positions, _, _) = points3d(item(&items, &format!("{BASE}/points")));
     assert_eq!(positions, &[[0.0, 0.0, 1.0], [1.0, 1.0, 1.0]]);
 }
 
 #[test]
 fn all_points_non_finite_omits_points_item() {
-    let items = geometry_items(
-        ROOT,
-        &[object(
-            4,
-            vec![[f32::NAN; 3], [f32::INFINITY, 0.0, 0.0]],
-            CENTER,
-            None,
-        )],
-        &STYLE,
-    );
-    assert_eq!(paths(&items), vec!["scene/objects/4/center"]);
+    let items = geometry(&[cup(
+        vec![[f32::NAN; 3], [f32::INFINITY, 0.0, 0.0]],
+        CENTER,
+        NO_PLANE,
+    )]);
+    assert_eq!(paths(&items), vec![format!("{BASE}/center")]);
 }
 
 #[test]
-fn non_finite_center_omits_center_and_plane_items() {
-    for center in [
+fn non_finite_centroid_omits_center_and_plane_items() {
+    for centroid in [
         [f64::NAN, 0.2, 1.0],
         [0.1, f64::INFINITY, 1.0],
         [0.1, 0.2, 1e300],
     ] {
-        let items = geometry_items(
-            ROOT,
-            &[object(
-                4,
-                vec![[0.0, 0.0, 1.0]],
-                center,
-                plane([0.0, 0.0, -1.0], 1.0),
-            )],
-            &STYLE,
-        );
+        let items = geometry(&[cup(vec![[0.0, 0.0, 1.0]], centroid, [0.0, 0.0, -1.0, 1.0])]);
         assert_eq!(
             paths(&items),
-            vec!["scene/objects/4/points"],
-            "center {center:?}"
+            vec![format!("{BASE}/points")],
+            "centroid {centroid:?}"
+        );
+    }
+}
+
+// ---------- geometry: plane ----------
+
+#[test]
+fn plane_not_computed_yields_no_plane_items() {
+    let items = geometry(&[ObjectGeometry {
+        plane_inlier_ratio: f64::NAN,
+        plane_rmse: f64::NAN,
+        ..cup(vec![[0.0, 0.0, 1.0]], CENTER, NO_PLANE)
+    }]);
+    assert_eq!(
+        paths(&items),
+        vec![format!("{BASE}/points"), format!("{BASE}/center")]
+    );
+}
+
+#[test]
+fn any_non_finite_coefficient_or_zero_normal_yields_no_plane_items() {
+    for plane in [
+        [f64::NAN, 0.0, -1.0, 1.0],
+        [0.0, f64::INFINITY, -1.0, 1.0],
+        [0.0, 0.0, f64::NEG_INFINITY, 1.0],
+        [0.0, 0.0, -1.0, f64::NAN],
+        [0.0, 0.0, -1.0, f64::INFINITY],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ] {
+        let items = geometry(&[cup(vec![], CENTER, plane)]);
+        assert_eq!(
+            paths(&items),
+            vec![format!("{BASE}/center")],
+            "plane {plane:?}"
         );
     }
 }
 
 #[test]
-fn non_finite_plane_d_yields_no_plane_items() {
-    for d in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let items = geometry_items(
-            ROOT,
-            &[object(4, vec![], CENTER, plane([0.0, 0.0, -1.0], d))],
-            &STYLE,
-        );
-        assert_eq!(paths(&items), vec!["scene/objects/4/center"], "d {d}");
+fn plane_z1_with_negative_normal_projects_center_and_builds_outline() {
+    let items = geometry(&[cup(vec![], CENTER, [0.0, 0.0, -1.0, 1.0])]);
+    assert_vec3_eq(
+        &outline_of(&items),
+        &[
+            [-0.4, -0.3, 1.0],
+            [-0.4, 0.7, 1.0],
+            [0.6, 0.7, 1.0],
+            [0.6, -0.3, 1.0],
+            [-0.4, -0.3, 1.0],
+        ],
+    );
+    let (origins, vectors) = normal_of(&items);
+    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
+    assert_vec3_eq(&vectors, &[[0.0, 0.0, -0.2]]);
+}
+
+#[test]
+fn plane_z1_with_positive_normal_projects_center_and_builds_outline() {
+    let items = geometry(&[cup(vec![], CENTER, [0.0, 0.0, 1.0, -1.0])]);
+    assert_vec3_eq(
+        &outline_of(&items),
+        &[
+            [-0.4, 0.7, 1.0],
+            [-0.4, -0.3, 1.0],
+            [0.6, -0.3, 1.0],
+            [0.6, 0.7, 1.0],
+            [-0.4, 0.7, 1.0],
+        ],
+    );
+    let (origins, vectors) = normal_of(&items);
+    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
+    assert_vec3_eq(&vectors, &[[0.0, 0.0, 0.2]]);
+}
+
+#[test]
+fn non_unit_normal_is_normalised_with_d_scaled() {
+    let items = geometry(&[cup(vec![], CENTER, [0.0, 0.0, 2.0, -2.0])]);
+    assert_vec3_eq(
+        &outline_of(&items),
+        &[
+            [-0.4, 0.7, 1.0],
+            [-0.4, -0.3, 1.0],
+            [0.6, -0.3, 1.0],
+            [0.6, 0.7, 1.0],
+            [-0.4, 0.7, 1.0],
+        ],
+    );
+    let (origins, vectors) = normal_of(&items);
+    assert_vec3_eq(&origins, &[[0.1, 0.2, 1.0]]);
+    assert_vec3_eq(&vectors, &[[0.0, 0.0, 0.2]]);
+}
+
+#[test]
+fn normal_near_x_axis_uses_y_for_basis() {
+    let items = geometry(&[cup(vec![], [2.5, 0.1, 0.3], [1.0, 0.0, 0.0, -2.0])]);
+    assert_vec3_eq(
+        &outline_of(&items),
+        &[
+            [2.0, -0.4, 0.8],
+            [2.0, -0.4, -0.2],
+            [2.0, 0.6, -0.2],
+            [2.0, 0.6, 0.8],
+            [2.0, -0.4, 0.8],
+        ],
+    );
+    let (origins, vectors) = normal_of(&items);
+    assert_vec3_eq(&origins, &[[2.0, 0.1, 0.3]]);
+    assert_vec3_eq(&vectors, &[[0.2, 0.0, 0.0]]);
+}
+
+#[test]
+fn outline_is_closed_and_plane_items_use_object_colour() {
+    let items = geometry(&[cup(vec![], CENTER, [0.0, 0.0, -1.0, 1.0])]);
+    let outline = outline_of(&items);
+    assert_eq!(outline.len(), 5);
+    assert_eq!(outline[0], outline[4]);
+    let (_, _, colors) = strips3d(item(&items, &format!("{BASE}/plane/outline")));
+    assert_eq!(colors, &[object_color("cup", 4)]);
+    let (_, _, _, colors) = arrows3d(item(&items, &format!("{BASE}/plane/normal")));
+    assert_eq!(colors, &[object_color("cup", 4)]);
+}
+
+#[test]
+fn outline_label_shows_inlier_ratio_and_rmse() {
+    assert_eq!(
+        outline_label(cup(vec![], CENTER, [0.0, 0.0, -1.0, 1.0])),
+        "inliers 0.85 rmse 0.004 m"
+    );
+}
+
+#[test]
+fn outline_label_rounds_without_minus_zero() {
+    let o = ObjectGeometry {
+        plane_inlier_ratio: 0.996,
+        plane_rmse: -0.0001,
+        ..cup(vec![], CENTER, [0.0, 0.0, -1.0, 1.0])
+    };
+    assert_eq!(outline_label(o), "inliers 1.00 rmse 0.000 m");
+}
+
+#[test]
+fn outline_label_shows_question_mark_for_non_finite_values() {
+    let cases = [
+        (f64::NAN, 0.004, "inliers ? rmse 0.004 m"),
+        (0.85, f64::INFINITY, "inliers 0.85 rmse ? m"),
+        (f64::NEG_INFINITY, f64::NAN, "inliers ? rmse ? m"),
+    ];
+    for (ratio, rmse, expected) in cases {
+        let o = ObjectGeometry {
+            plane_inlier_ratio: ratio,
+            plane_rmse: rmse,
+            ..cup(vec![], CENTER, [0.0, 0.0, -1.0, 1.0])
+        };
+        assert_eq!(outline_label(o), expected, "ratio {ratio} rmse {rmse}");
+    }
+}
+
+// ---------- pose ----------
+
+const RED: Rgba = [255, 0, 0, 255];
+const GREEN: Rgba = [0, 255, 0, 255];
+const BLUE: Rgba = [0, 0, 255, 255];
+const IDENTITY: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
+const TOWARD_CAMERA: [f64; 3] = [0.0, 0.0, -1.0];
+const POSE_BASE: &str = "scene/prompts/cup/objects/5";
+
+fn pose_of(prompt_name: &str, orientation: [f64; 4], normal: [f64; 3]) -> ObjectPose {
+    ObjectPose {
+        request_id: "req-1".to_string(),
+        prompt_name: prompt_name.to_string(),
+        instance_id: 5,
+        position: [1.0, 2.0, 3.0],
+        orientation,
+        normal,
+    }
+}
+
+fn pose(orientation: [f64; 4]) -> ObjectPose {
+    pose_of("cup", orientation, TOWARD_CAMERA)
+}
+
+fn poses(poses: &[ObjectPose]) -> Vec<LogItem> {
+    pose_items(ROOT, poses, &STYLE)
+}
+
+fn axis_vectors(items: &[LogItem]) -> Vec<[f32; 3]> {
+    let (origins, vectors, _, _) = arrows3d(item(items, &format!("{POSE_BASE}/pose")));
+    assert_vec3_eq(origins, &[[1.0, 2.0, 3.0]; 3]);
+    vectors.to_vec()
+}
+
+fn normal_arrow(items: &[LogItem]) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let (origins, vectors, _, _) = arrows3d(item(items, &format!("{POSE_BASE}/pose/normal")));
+    (origins.to_vec(), vectors.to_vec())
+}
+
+#[test]
+fn pose_yields_axes_then_normal_under_its_prompt() {
+    let items = poses(&[pose(IDENTITY)]);
+    assert_eq!(
+        paths(&items),
+        vec![
+            "scene/prompts/cup/objects/5/pose",
+            "scene/prompts/cup/objects/5/pose/normal"
+        ]
+    );
+}
+
+#[test]
+fn empty_prompt_pose_goes_under_unnamed_prompt() {
+    let items = poses(&[pose_of("", IDENTITY, TOWARD_CAMERA)]);
+    assert_eq!(
+        paths(&items),
+        vec![
+            "scene/unnamed_prompt/objects/5/pose",
+            "scene/unnamed_prompt/objects/5/pose/normal"
+        ]
+    );
+}
+
+#[test]
+fn pose_prompt_name_uses_rerun_single_part_escaping() {
+    let items = poses(&[pose_of("a/b", IDENTITY, TOWARD_CAMERA)]);
+    assert_eq!(items[0].path, r"scene/prompts/a\/b/objects/5/pose");
+    assert_eq!(
+        rerun_parts(&items[1].path),
+        ["scene", "prompts", "a/b", "objects", "5", "pose", "normal"]
+    );
+}
+
+#[test]
+fn identity_pose_yields_axes_along_unit_vectors() {
+    let items = poses(&[pose(IDENTITY)]);
+    assert_vec3_eq(
+        &axis_vectors(&items),
+        &[[0.2, 0.0, 0.0], [0.0, 0.2, 0.0], [0.0, 0.0, 0.2]],
+    );
+}
+
+#[test]
+fn pose_axes_have_xyz_labels_and_rgb_colours() {
+    let items = poses(&[pose(IDENTITY)]);
+    let (_, _, labels, colors) = arrows3d(item(&items, &format!("{POSE_BASE}/pose")));
+    assert_eq!(labels, &["x".to_string(), "y".to_string(), "z".to_string()]);
+    assert_eq!(colors, &[RED, GREEN, BLUE]);
+}
+
+#[test]
+fn rotation_90_about_z_maps_x_to_y_and_y_to_minus_x() {
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let items = poses(&[pose([0.0, 0.0, h, h])]);
+    assert_vec3_eq(
+        &axis_vectors(&items),
+        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
+    );
+}
+
+#[test]
+fn non_unit_quaternion_is_normalised() {
+    let items = poses(&[pose([0.0, 0.0, 2.0, 2.0])]);
+    assert_vec3_eq(
+        &axis_vectors(&items),
+        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
+    );
+}
+
+#[test]
+fn huge_quaternion_components_do_not_overflow() {
+    let items = poses(&[pose([0.0, 0.0, 1e200, 1e200])]);
+    assert_vec3_eq(
+        &axis_vectors(&items),
+        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
+    );
+}
+
+#[test]
+fn normal_arrow_starts_at_position_with_axis_length() {
+    let items = poses(&[pose(IDENTITY)]);
+    let (origins, vectors) = normal_arrow(&items);
+    assert_vec3_eq(&origins, &[[1.0, 2.0, 3.0]]);
+    assert_vec3_eq(&vectors, &[[0.0, 0.0, -0.2]]);
+}
+
+#[test]
+fn non_unit_normal_is_normalised() {
+    let cases = [
+        ([0.0, 0.0, -2.0], [0.0, 0.0, -0.2]),
+        ([3.0, 4.0, 0.0], [0.12, 0.16, 0.0]),
+        ([0.0, 1e200, 0.0], [0.0, 0.2, 0.0]),
+    ];
+    for (normal, expected) in cases {
+        let items = poses(&[pose_of("cup", IDENTITY, normal)]);
+        let (_, vectors) = normal_arrow(&items);
+        assert_vec3_eq(&vectors, &[expected]);
     }
 }
 
 #[test]
-fn non_finite_pose_position_yields_no_item() {
+fn zero_or_non_finite_normal_keeps_only_the_axes() {
+    for normal in [
+        [0.0, 0.0, 0.0],
+        [f64::NAN, 0.0, -1.0],
+        [0.0, f64::INFINITY, 0.0],
+        [0.0, 0.0, f64::NEG_INFINITY],
+    ] {
+        let items = poses(&[pose_of("cup", IDENTITY, normal)]);
+        assert_eq!(
+            paths(&items),
+            vec![format!("{POSE_BASE}/pose")],
+            "normal {normal:?}"
+        );
+    }
+}
+
+#[test]
+fn zero_or_non_finite_quaternion_keeps_only_the_normal() {
+    for q in [
+        [0.0, 0.0, 0.0, 0.0],
+        [f64::NAN, 0.0, 0.0, 1.0],
+        [0.0, 0.0, f64::INFINITY, 1.0],
+    ] {
+        let items = poses(&[pose(q)]);
+        assert_eq!(
+            paths(&items),
+            vec![format!("{POSE_BASE}/pose/normal")],
+            "quaternion {q:?}"
+        );
+    }
+}
+
+#[test]
+fn invalid_quaternion_and_normal_yield_no_items() {
+    assert!(poses(&[pose_of("cup", [0.0; 4], [0.0; 3])]).is_empty());
+}
+
+#[test]
+fn non_finite_pose_position_yields_no_items() {
     for position in [
         [f64::NAN, 0.0, 1.0],
         [0.0, f64::NEG_INFINITY, 1.0],
         [1e300, 0.0, 1.0],
     ] {
         let p = ObjectPose {
-            request_id: "req-1".to_string(),
-            id: 5,
             position,
-            orientation: [0.0, 0.0, 0.0, 1.0],
+            ..pose(IDENTITY)
         };
-        assert!(
-            pose_items(ROOT, &[p], &STYLE).is_empty(),
-            "position {position:?}"
-        );
+        assert!(poses(&[p]).is_empty(), "position {position:?}");
     }
 }
 
 #[test]
-fn huge_quaternion_components_do_not_overflow() {
-    // (0,0,1e200,1e200) is a valid 90° rotation about z: squaring naively overflows to inf.
-    let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 1e200, 1e200])], &STYLE);
-    assert_vec3_eq(
-        &pose_vectors(&items, 5),
-        &[[0.0, 0.2, 0.0], [-0.2, 0.0, 0.0], [0.0, 0.0, 0.2]],
+fn multiple_poses_follow_input_order() {
+    let list = [
+        ObjectPose {
+            instance_id: 3,
+            ..pose(IDENTITY)
+        },
+        ObjectPose {
+            instance_id: 8,
+            ..pose_of("cup", [0.0; 4], [0.0; 3])
+        },
+        ObjectPose {
+            instance_id: 1,
+            ..pose_of("bowl", IDENTITY, [0.0; 3])
+        },
+    ];
+    assert_eq!(
+        paths(&poses(&list)),
+        vec![
+            "scene/prompts/cup/objects/3/pose",
+            "scene/prompts/cup/objects/3/pose/normal",
+            "scene/prompts/bowl/objects/1/pose",
+        ]
     );
+}
+
+#[test]
+fn pose_root_is_chosen_by_caller_and_empty_slice_is_empty() {
+    assert_eq!(
+        paths(&pose_items("a", &[pose(IDENTITY)], &STYLE)),
+        vec![
+            "a/prompts/cup/objects/5/pose",
+            "a/prompts/cup/objects/5/pose/normal"
+        ]
+    );
+    assert!(poses(&[]).is_empty());
 }

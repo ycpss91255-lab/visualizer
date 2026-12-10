@@ -369,6 +369,24 @@ fn empty_prompt_centroid_label_has_no_leading_space() {
 }
 
 #[test]
+fn finite_centroids_with_non_finite_distance_keep_the_link_labelled_question_mark() {
+    for distance in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let c = MaskComparison {
+            centroid_distance: distance,
+            ..full()
+        };
+        let items = comparison_items(ROOT, &[c]);
+        let (s, labels) = strips(item(&items, &format!("{BASE}/link")));
+        assert_eq!(
+            s,
+            &[vec![[10.0, 20.0], [13.0, 16.0]]],
+            "distance {distance}"
+        );
+        assert_eq!(labels, &["? px".to_string()], "distance {distance}");
+    }
+}
+
+#[test]
 fn link_is_one_strip_from_a_to_b_labelled_with_distance() {
     let items = comparison_items(ROOT, &[full()]);
     let (s, labels) = strips(item(&items, &format!("{BASE}/link")));

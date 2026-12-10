@@ -1,6 +1,3 @@
-//! Rerun mapping layer: logs scene `LogItem`s to a `RecordingStream`.
-//! The only part of the core that depends on the `rerun` crate.
-
 use std::fmt;
 
 use rerun::archetypes::{
@@ -13,16 +10,16 @@ use rerun::{RecordingStream, RecordingStreamError, TimelineName};
 
 use crate::scene::{ColorModel, LogItem, Primitive};
 
-/// Logging to Rerun failed.
 #[derive(Debug)]
 pub enum LogError {
-    /// Logging the item at `path` failed.
     Item {
         path: String,
         source: RecordingStreamError,
     },
-    /// The timeline name is not valid (e.g. empty).
-    Timeline { name: String, reason: String },
+    Timeline {
+        name: String,
+        reason: String,
+    },
 }
 
 impl fmt::Display for LogError {
@@ -45,7 +42,6 @@ impl std::error::Error for LogError {
     }
 }
 
-/// Logs each item as one row at its entity path, in order; stops at the first failure.
 pub fn log_items(rec: &RecordingStream, items: &[LogItem]) -> Result<(), LogError> {
     for item in items {
         log_item(rec, item).map_err(|source| LogError::Item {
@@ -56,8 +52,6 @@ pub fn log_items(rec: &RecordingStream, items: &[LogItem]) -> Result<(), LogErro
     Ok(())
 }
 
-/// Like `log_items`, all at one point of the sequence `timeline`: `Some(i)` → value `i`;
-/// `None` → the timeline is disabled for these items (logged with log time only).
 pub fn log_items_at(
     rec: &RecordingStream,
     timeline: &str,
@@ -69,15 +63,12 @@ pub fn log_items_at(
         reason: e.to_string(),
     })?;
     match index {
-        // Rerun sequence values are i64; indices beyond i64::MAX cannot occur in practice, saturate.
         Some(i) => rec.set_time_sequence(name, i64::try_from(i).unwrap_or(i64::MAX)),
         None => rec.disable_timeline(name),
     }
     log_items(rec, items)
 }
 
-/// Appends the shared `labels` / `colors` fields to an archetype builder, identically for every variant
-/// that has them. An empty vector sends no component at all (Rerun then uses its defaults).
 macro_rules! with_labels_and_colors {
     ($archetype:expr, $labels:expr, $colors:expr) => {{
         let mut archetype = $archetype;
@@ -91,7 +82,6 @@ macro_rules! with_labels_and_colors {
     }};
 }
 
-/// One `rec.log` call per item; every non-empty field of the `Primitive` is sent.
 fn log_item(rec: &RecordingStream, item: &LogItem) -> Result<(), RecordingStreamError> {
     let path = item.path.as_str();
     match &item.primitive {

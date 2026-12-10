@@ -1,5 +1,3 @@
-//! Known-answer tests for `RequestTimeline` (API contract: "Cycle 9: request_id -> one time point" [暫定]).
-
 use visualizer_core::timeline::{RequestTimeline, TimelineError};
 
 fn timeline(capacity: usize) -> RequestTimeline {
@@ -53,9 +51,9 @@ fn oldest_id_is_forgotten_and_gets_a_new_index_when_seen_again() {
     let mut t = timeline(2);
     assert_eq!(t.index("a"), Some(0));
     assert_eq!(t.index("b"), Some(1));
-    assert_eq!(t.index("c"), Some(2)); // a forgotten
-    assert_eq!(t.index("b"), Some(1)); // still known
-    assert_eq!(t.index("a"), Some(3)); // new index, 0 never reused; b forgotten
+    assert_eq!(t.index("c"), Some(2));
+    assert_eq!(t.index("b"), Some(1));
+    assert_eq!(t.index("a"), Some(3));
     assert_eq!(t.index("c"), Some(2));
     assert_eq!(t.index("b"), Some(4));
 }
@@ -65,8 +63,8 @@ fn eviction_is_first_in_first_out_not_least_recently_used() {
     let mut t = timeline(2);
     assert_eq!(t.index("a"), Some(0));
     assert_eq!(t.index("b"), Some(1));
-    assert_eq!(t.index("a"), Some(0)); // a repeat does not refresh a's position
-    assert_eq!(t.index("c"), Some(2)); // evicts a (first in), not b
+    assert_eq!(t.index("a"), Some(0));
+    assert_eq!(t.index("c"), Some(2));
     assert_eq!(t.index("b"), Some(1));
     assert_eq!(t.index("a"), Some(3));
 }

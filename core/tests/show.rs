@@ -1,6 +1,3 @@
-//! Tests for `show::kind_of` / `show::filter_items` (API contract: "Cycle 10: what to show" [暫定]).
-//! Fixtures are the items the real `*_items` functions produce, so every emitted path is covered.
-
 use visualizer_core::scene::{
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
     segmentation_items, LogItem, Primitive,
@@ -41,7 +38,6 @@ fn pose(id: u32, position: [f64; 3]) -> ObjectPose {
     }
 }
 
-/// Every item kind, produced by the real item functions, paired with the kind it must map to.
 fn fixture() -> Vec<(LogItem, ItemKind)> {
     use ItemKind as K;
     let mut out = Vec::new();
@@ -92,7 +88,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
             },
         ],
     };
-    // instances/3 (AnnotationContext), instances/3/mask, instances/3/bbox, instances/4/bbox
     push(
         segmentation_items("camera/image", &seg),
         &[K::Mask, K::Mask, K::Box, K::Box],
@@ -112,7 +107,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         boundary_distance: Some(1.0),
         non_overlap_pixels: Some(2),
     };
-    // centroids, link, summary
     push(
         comparison_items("camera/image", &[cmp]),
         &[K::MaskComparison, K::MaskComparison, K::MaskComparison],
@@ -128,7 +122,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
             d: 1.0,
         }),
     };
-    // points, center, plane/outline, plane/normal
     push(
         geometry_items("scene", &[geo], &STYLE),
         &[K::PointCloud, K::Center, K::Plane, K::Plane],
@@ -149,7 +142,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         dz: 0.0,
         distance: 0.05,
     };
-    // target, actual, offset, summary
     push(
         pose_comparison_items("scene", &[pc], &STYLE),
         &[
@@ -223,8 +215,6 @@ fn paths(items: &[LogItem]) -> Vec<String> {
     items.iter().map(|i| i.path.clone()).collect()
 }
 
-// ---------- kind_of ----------
-
 #[test]
 fn kind_of_maps_every_emitted_item() {
     for (item, expected) in fixture() {
@@ -253,8 +243,6 @@ fn kind_of_unknown_path_is_none() {
     };
     assert_eq!(kind_of(&other), None);
 }
-
-// ---------- filter_items ----------
 
 #[test]
 fn all_on_is_identity() {

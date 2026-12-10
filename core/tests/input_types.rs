@@ -83,6 +83,14 @@ fn mask_from_mono8_accepts_exact_length() {
 }
 
 #[test]
+fn mask_from_mono8_keeps_0_and_255_unchanged() {
+    // vision_interfaces Instance.mask is mono8 with 0 / 255 values.
+    let data = vec![0, 255, 255, 0];
+    let mask = Mask::from_mono8(2, 2, data.clone()).expect("valid mask");
+    assert_eq!(mask.data(), &data[..]);
+}
+
+#[test]
 fn mask_wrong_length_reports_expected_and_actual() {
     let err = Mask::from_mono8(3, 2, vec![0; 5]).unwrap_err();
     assert_eq!(

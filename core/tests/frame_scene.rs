@@ -8,7 +8,7 @@ fn frame(format: PixelFormat, width: u32, height: u32, data: Vec<u8>) -> Frame {
         request_id: "req-1".to_string(),
         stamp_ns: 1_700_000_000_000_000_000,
         frame_id: "camera_color_optical_frame".to_string(),
-        image: ColorImage::new(width, height, format, data).expect("valid test image"),
+        color: ColorImage::new(width, height, format, data).expect("valid test image"),
     }
 }
 

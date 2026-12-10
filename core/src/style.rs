@@ -63,12 +63,8 @@ pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
     )
 }
 
-/// Centroid labels of a mask comparison: `["A #{a_id}", "B #{b_id}"]`.
-pub fn comparison_point_labels(a_id: u32, b_id: u32) -> [String; 2] {
-    [
-        format!("A {}", id_text(a_id)),
-        format!("B {}", id_text(b_id)),
-    ]
+pub fn object_text(prompt_name: &str, id: u32) -> String {
+    format!("{prompt_name} {}", id_text(id))
 }
 
 /// Pixel distance: `"{value:.1} px"`, `"? px"` when non-finite.

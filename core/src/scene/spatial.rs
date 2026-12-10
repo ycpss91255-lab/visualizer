@@ -1,5 +1,3 @@
-//! 3D inputs (camera optical frame, metres): `ObjectGeometry`, `ObjectPose`, `PoseComparison`.
-
 use super::{paths, LogItem, Primitive, Rgba};
 use crate::style::{
     id_text, instance_color, metres_text, Style3D, AXIS_COLORS, AXIS_LABELS, POSE_OFFSET_COLOR,
@@ -8,7 +6,6 @@ use crate::style::{
 use crate::vec3::{self, Vec3};
 use crate::{ObjectGeometry, ObjectPose, Plane, PoseComparison};
 
-/// Per object, in input order: points (if any), center, plane outline + normal (if the plane is valid).
 pub fn geometry_items(root: &str, objects: &[ObjectGeometry], style: &Style3D) -> Vec<LogItem> {
     objects
         .iter()
@@ -36,7 +33,6 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
             },
         ));
     }
-    // Non-finite center → no center item and no plane items (the plane patch is placed around it).
     let Some(center) = vec3::to_finite_f32(obj.center) else {
         return items;
     };
@@ -54,8 +50,6 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
     items
 }
 
-/// Square patch outline centred on `center` projected onto the plane, plus the normal arrow.
-/// Degenerate plane (zero / non-finite normal, non-finite d) → no items.
 fn plane_items(
     base: &str,
     plane: &Plane,
@@ -73,7 +67,6 @@ fn plane_items(
     let c = vec3::sub(center, vec3::scale(n, vec3::dot(n, center) + d));
     let (u, v) = plane_basis(n);
     let h = f64::from(style.plane_half_size);
-    // c + h·(su·u + sv·v)
     let corner = |su: f64, sv: f64| {
         vec3::to_f32(vec3::add(
             c,
@@ -108,8 +101,6 @@ fn plane_items(
     ]
 }
 
-/// Orthonormal in-plane basis `(u, v)` for unit normal `n`: u = normalize(n × X̂),
-/// or n × Ŷ when n is within ~25° of X̂ (|n·X̂| > 0.9), so the cross product never degenerates.
 fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
     const X_HAT: Vec3 = [1.0, 0.0, 0.0];
     const Y_HAT: Vec3 = [0.0, 1.0, 0.0];
@@ -118,13 +109,11 @@ fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
     } else {
         X_HAT
     };
-    // |n × helper| ≥ sqrt(1 − 0.9²) > 0 for unit n, so normalisation cannot fail.
     let u =
         vec3::normalize(vec3::cross(n, helper)).expect("n × helper is nonzero for a unit normal");
     (u, vec3::cross(n, u))
 }
 
-/// Per pose, in input order: x/y/z axes as one `Arrows3D`; zero / non-finite quaternion → skipped.
 pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogItem> {
     poses
         .iter()
@@ -138,8 +127,6 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
         .collect()
 }
 
-/// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite
-/// quaternion or a non-finite position.
 fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
     let origin = vec3::to_finite_f32(pose.position)?;
     let axes = vec3::quat_axes(pose.orientation)?;
@@ -155,8 +142,6 @@ fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Pr
     })
 }
 
-/// Per comparison, in input order: target axes, actual axes (each omitted if its pose is invalid),
-/// offset line (omitted if either position is non-finite), summary.
 pub fn pose_comparison_items(
     root: &str,
     comparisons: &[PoseComparison],

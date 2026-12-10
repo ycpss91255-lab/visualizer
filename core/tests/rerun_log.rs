@@ -309,32 +309,24 @@ fn pose_comparison_items_are_logged_at_their_paths() {
         plane_half_size: 0.5,
         axis_length: 0.2,
     };
-    let h = std::f64::consts::FRAC_1_SQRT_2;
     let comparisons = [PoseComparison {
         request_id: "req-1".to_string(),
-        id: 7,
-        target: ObjectPose {
-            request_id: "req-1".to_string(),
-            prompt_name: "cup".to_string(),
-            instance_id: 7,
-            position: [0.0, 0.0, 1.0],
-            orientation: [0.0, 0.0, 0.0, 1.0],
-            normal: [0.0, 0.0, -1.0],
-        },
-        actual: ObjectPose {
-            request_id: "req-1".to_string(),
-            prompt_name: "cup".to_string(),
-            instance_id: 7,
-            position: [0.03, -0.04, 1.0],
-            orientation: [0.0, 0.0, h, h],
-            normal: [0.0, 0.0, -1.0],
-        },
+        prompt_name: "cup".to_string(),
+        instance_id: 7,
         dx: 0.03,
         dy: -0.04,
         dz: 0.0,
         distance: 0.05,
     }];
-    let items = pose_comparison_items(ROOT, &comparisons, &style);
+    let poses = [ObjectPose {
+        request_id: "req-1".to_string(),
+        prompt_name: "cup".to_string(),
+        instance_id: 7,
+        position: [0.03, -0.04, 1.0],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
+    }];
+    let items = pose_comparison_items(ROOT, &comparisons, &poses, &style);
 
     let (rec, storage) = memory_recording();
     log_items(&rec, &items).expect("log pose comparisons");

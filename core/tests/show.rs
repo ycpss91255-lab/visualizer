@@ -56,6 +56,18 @@ fn geometry(prompt_name: &str, instance_id: u32) -> ObjectGeometry {
     }
 }
 
+fn pose_comparison(prompt_name: &str, instance_id: u32) -> PoseComparison {
+    PoseComparison {
+        request_id: req(),
+        prompt_name: prompt_name.into(),
+        instance_id,
+        dx: 0.03,
+        dy: -0.04,
+        dz: 0.0,
+        distance: 0.05,
+    }
+}
+
 fn comparison(pa: &str, a: u32, pb: &str, b: u32) -> MaskComparison {
     MaskComparison {
         request_id: req(),
@@ -152,19 +164,10 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         &[K::Pose, K::Pose],
     );
 
-    let pc = PoseComparison {
-        request_id: req(),
-        id: 3,
-        target: pose(3, [0.0, 0.0, 1.0]),
-        actual: pose(3, [0.03, -0.04, 1.0]),
-        dx: 0.03,
-        dy: -0.04,
-        dz: 0.0,
-        distance: 0.05,
-    };
+    let pc = pose_comparison("cup", 3);
     // target, actual, offset, summary
     push(
-        pose_comparison_items("scene", &[pc], &STYLE),
+        pose_comparison_items("scene", &[pc], &[pose(3, [0.03, -0.04, 1.0])], &STYLE),
         &[
             K::PoseComparison,
             K::PoseComparison,
@@ -387,6 +390,46 @@ fn kind_of_classifies_object_items_for_any_prompt_name() {
                 Some(ItemKind::Pose),
                 Some(ItemKind::Pose)
             ],
+            "prompt {prompt:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+#[test]
+fn kind_of_classifies_pose_comparison_items_for_any_prompt_name() {
+    let tricky = [
+        "cup",
+        "",
+        "_",
+        "a/b",
+        "pose_comparisons",
+        "pose_comparisons/3",
+        "x/pose_comparisons/7/summary",
+        "target",
+        "actual",
+        "offset",
+        "summary",
+        "objects",
+        "unnamed_prompt",
+        "prompts",
+        "杯子",
+        "a\\",
+    ];
+    for prompt in tricky {
+        let items = pose_comparison_items(
+            "scene",
+            &[pose_comparison(prompt, 3)],
+            &[ObjectPose {
+                prompt_name: prompt.into(),
+                ..pose(3, [0.03, -0.04, 1.0])
+            }],
+            &STYLE,
+        );
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![Some(ItemKind::PoseComparison); 4],
             "prompt {prompt:?}: paths {:?}",
             paths(&items)
         );

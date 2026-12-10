@@ -1,5 +1,3 @@
-//! Known-answer tests for `segmentation_items` (API contract: "Primitives", "Entity paths and content").
-
 use visualizer_core::scene::{segmentation_items, LogItem, Primitive, Rgba};
 use visualizer_core::{BBox, Instance, Mask, Segmentation};
 
@@ -20,7 +18,6 @@ fn bbox(x: u32, y: u32, w: u32, h: u32) -> BBox {
 }
 
 fn small_mask() -> Mask {
-    // 3x2, mixed zero / nonzero values (nonzero of any value is foreground).
     Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask")
 }
 
@@ -35,10 +32,8 @@ fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
 }
 
-/// Borrowed (mins, sizes, labels, colors) of a Boxes2D item.
 type BoxesView<'a> = (&'a [[f32; 2]], &'a [[f32; 2]], &'a [String], &'a [Rgba]);
 
-/// Returns (mins, sizes, labels, colors) of a Boxes2D item.
 fn boxes(item: &LogItem) -> BoxesView<'_> {
     match &item.primitive {
         Primitive::Boxes2D {
@@ -56,7 +51,6 @@ fn boxes(item: &LogItem) -> BoxesView<'_> {
     }
 }
 
-/// Returns (class_id, label, color) of an AnnotationContext item.
 fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     match &item.primitive {
         Primitive::AnnotationContext {
@@ -68,7 +62,6 @@ fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     }
 }
 
-/// Colour of the single box of the bbox item for instance `id`.
 fn bbox_color(items: &[LogItem], id: u32) -> Rgba {
     let path = format!("{ROOT}/instances/{id}/bbox");
     let item = items
@@ -275,7 +268,6 @@ fn same_id_gets_same_colour_across_calls() {
 
 #[test]
 fn consecutive_ids_get_distinct_colours() {
-    // Within the palette, adjacent ids must differ (palette[id % len], len >= 2).
     let s = seg(vec![
         instance(0, "a", 0.5, bbox(0, 0, 1, 1), None),
         instance(1, "b", 0.5, bbox(0, 0, 1, 1), None),
@@ -284,9 +276,6 @@ fn consecutive_ids_get_distinct_colours() {
     assert_ne!(bbox_color(&items, 0), bbox_color(&items, 1));
 }
 
-// --- Round 2 edge cases (lead decision, [暫定]) ---
-
-/// Label text of the single bbox item produced for one mask-less instance.
 fn bbox_label_for(confidence: f32) -> String {
     let s = seg(vec![instance(1, "cup", confidence, bbox(0, 0, 1, 1), None)]);
     let items = segmentation_items(ROOT, &s);
@@ -321,7 +310,6 @@ fn infinite_confidence_annotation_label_is_question_mark_too() {
 
 #[test]
 fn out_of_range_finite_confidence_is_shown_unclamped() {
-    // No clamping: upstream errors must stay visible.
     assert_eq!(bbox_label_for(-0.5), "cup -0.50");
     assert_eq!(bbox_label_for(1.7), "cup 1.70");
 }
@@ -368,7 +356,6 @@ fn zero_height_bbox_with_mask_yields_mask_items_but_no_bbox() {
 
 #[test]
 fn all_zero_bbox_with_mask_yields_mask_items_but_no_bbox() {
-    // vision_interfaces: an empty mask comes with bbox (0, 0, 0, 0).
     let empty_mask = Mask::from_mono8(3, 2, vec![0; 6]).expect("valid mask");
     let s = seg(vec![instance(
         3,
@@ -408,8 +395,6 @@ fn zero_area_instance_does_not_disturb_neighbours_order() {
         ]
     );
 }
-
-// --- Cycle 8 rule 5 [暫定] ---
 
 #[test]
 fn confidence_rounding_to_zero_prints_without_minus_sign() {

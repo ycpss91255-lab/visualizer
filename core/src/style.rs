@@ -19,12 +19,6 @@ pub const PALETTE: [Rgba; 10] = [
     [0, 128, 128, 255],
 ];
 
-/// Deterministic colour for an instance / object id: same id, same colour across frames and inputs.
-pub fn instance_color(id: u32) -> Rgba {
-    // Reduce in u32 first so the index never depends on usize width.
-    PALETTE[(id % PALETTE.len() as u32) as usize]
-}
-
 pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     let offset = prompt_name.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)

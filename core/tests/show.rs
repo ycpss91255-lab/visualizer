@@ -335,6 +335,12 @@ fn kind_of_classifies_comparison_items_for_any_prompt_names() {
         ("1-2", "3"),
         ("centroids", "link"),
         ("objects", "pose_comparisons"),
+        ("unnamed_prompt", ""),
+        ("", "unnamed_prompt"),
+        ("prompt-cup", "prompt-"),
+        ("1", "2"),
+        ("a\\", "\\"),
+        ("x/comparisons/prompt-a/1/prompt-b/2", "centroids"),
         ("x-1", "y-2"),
         ("50%", "杯"),
     ];

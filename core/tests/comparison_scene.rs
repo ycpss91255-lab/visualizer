@@ -4,10 +4,11 @@
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{comparison_items, LogItem, Primitive, Rgba};
+use visualizer_core::style::object_color;
 use visualizer_core::MaskComparison;
 
 const ROOT: &str = "camera/image";
-const BASE: &str = "camera/image/comparisons/cup/1-bowl/2";
+const BASE: &str = "camera/image/comparisons/prompt-cup/1/prompt-bowl/2";
 
 /// A = "cup" #1 at (10, 20), B = "bowl" #2 at (13, 16): dx = 3, dy = −4, distance = 5 (B − A, y down).
 /// Areas consistent with the message: non_overlap = a + b − 2 × overlap = 30 + 26 − 14 = 42.
@@ -130,43 +131,57 @@ non_overlap: 42\noverlap: 7\na_pixels: 30\nb_pixels: 26";
 
 // ---------- paths ----------
 
+fn rerun_parts(path: &str) -> Vec<String> {
+    rerun::EntityPath::from(path)
+        .iter()
+        .map(|part| part.unescaped_str().to_string())
+        .collect()
+}
+
+fn summary_path(pa: &str, a: u32, pb: &str, b: u32) -> String {
+    comparison_items(ROOT, &[pair(pa, a, pb, b)])
+        .last()
+        .unwrap()
+        .path
+        .clone()
+}
+
 #[test]
 fn full_comparison_yields_centroids_link_summary_under_both_prompts() {
     let items = comparison_items(ROOT, &[full()]);
     assert_eq!(
         paths(&items),
         vec![
-            "camera/image/comparisons/cup/1-bowl/2/centroids",
-            "camera/image/comparisons/cup/1-bowl/2/link",
-            "camera/image/comparisons/cup/1-bowl/2/summary",
+            "camera/image/comparisons/prompt-cup/1/prompt-bowl/2/centroids",
+            "camera/image/comparisons/prompt-cup/1/prompt-bowl/2/link",
+            "camera/image/comparisons/prompt-cup/1/prompt-bowl/2/summary",
         ]
     );
 }
 
 #[test]
-fn prompt_names_are_escaped_in_comparison_paths() {
+fn prompt_segments_use_prefix_and_rerun_single_part_escaping() {
     let cases = [
         (
-            ("a/b", 1, "", 2),
-            "camera/image/comparisons/a%2Fb/1-_/2/summary",
+            ("red_cup", 0, "x-1", 9),
+            "camera/image/comparisons/prompt-red_cup/0/prompt-x-1/9/summary",
         ),
         (
-            ("red_cup", 0, "x-1", 9),
-            "camera/image/comparisons/red%5Fcup/0-x-1/9/summary",
+            ("a/b", 1, "red cup", 2),
+            r"camera/image/comparisons/prompt-a\/b/1/prompt-red\ cup/2/summary",
         ),
         (
             ("instances", 3, "50%", 4),
-            "camera/image/comparisons/instances/3-50%25/4/summary",
+            r"camera/image/comparisons/prompt-instances/3/prompt-50\%/4/summary",
         ),
         (
-            ("杯", 5, "_", 6),
-            "camera/image/comparisons/%E6%9D%AF/5-%5F/6/summary",
+            ("杯子", 5, "_", 6),
+            "camera/image/comparisons/prompt-杯子/5/prompt-_/6/summary",
         ),
     ];
     for ((pa, a, pb, b), expected) in cases {
-        let items = comparison_items(ROOT, &[pair(pa, a, pb, b)]);
         assert_eq!(
-            items.last().unwrap().path,
+            summary_path(pa, a, pb, b),
             expected,
             "pair {pa:?} {a} {pb:?} {b}"
         );
@@ -174,7 +189,74 @@ fn prompt_names_are_escaped_in_comparison_paths() {
 }
 
 #[test]
-fn different_pairs_never_share_a_path() {
+fn empty_prompt_names_become_unnamed_prompt_segments() {
+    assert_eq!(
+        summary_path("", 1, "bowl", 2),
+        "camera/image/comparisons/unnamed_prompt/1/prompt-bowl/2/summary"
+    );
+    assert_eq!(
+        summary_path("cup", 1, "", 2),
+        "camera/image/comparisons/prompt-cup/1/unnamed_prompt/2/summary"
+    );
+    assert_eq!(
+        summary_path("", 3, "", 4),
+        "camera/image/comparisons/unnamed_prompt/3/unnamed_prompt/4/summary"
+    );
+}
+
+#[test]
+fn prompt_named_unnamed_prompt_does_not_collide_with_empty_name() {
+    assert_eq!(
+        summary_path("unnamed_prompt", 1, "", 2),
+        "camera/image/comparisons/prompt-unnamed_prompt/1/unnamed_prompt/2/summary"
+    );
+    assert_ne!(
+        rerun::EntityPath::from(summary_path("unnamed_prompt", 1, "x", 2).as_str()),
+        rerun::EntityPath::from(summary_path("", 1, "x", 2).as_str())
+    );
+}
+
+#[test]
+fn rerun_reads_each_prompt_back_as_exactly_one_part() {
+    let names = [
+        "cup",
+        "a/b",
+        "x/comparisons/1/2",
+        "red cup",
+        "50%",
+        "a\\",
+        "\\",
+        "杯子",
+        "_",
+    ];
+    for pa in names {
+        for pb in ["bowl", "", "a/b"] {
+            let parts = rerun_parts(&summary_path(pa, 1, pb, 2));
+            let sb = if pb.is_empty() {
+                "unnamed_prompt".to_string()
+            } else {
+                format!("prompt-{pb}")
+            };
+            assert_eq!(
+                parts,
+                [
+                    "camera".to_string(),
+                    "image".to_string(),
+                    "comparisons".to_string(),
+                    format!("prompt-{pa}"),
+                    "1".to_string(),
+                    sb,
+                    "2".to_string(),
+                    "summary".to_string()
+                ],
+                "pair {pa:?} {pb:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn different_pairs_never_share_a_rerun_entity_path() {
     let pairs = [
         ("cup", 1, "bowl", 2),
         ("bowl", 2, "cup", 1),
@@ -185,15 +267,20 @@ fn different_pairs_never_share_a_path() {
         ("cup", 1, "bowl", 22),
         ("", 1, "", 2),
         ("_", 1, "_", 2),
+        ("unnamed_prompt", 1, "unnamed_prompt", 2),
+        ("", 1, "unnamed_prompt", 2),
+        ("unnamed_prompt", 1, "", 2),
+        ("prompt-", 1, "", 2),
         ("a/1-b", 2, "c", 3),
         ("a", 1, "b/2", 3),
+        ("a/1/prompt-b", 2, "c", 3),
     ];
     let mut seen = BTreeSet::new();
     for (pa, a, pb, b) in pairs {
         for item in comparison_items(ROOT, &[pair(pa, a, pb, b)]) {
             assert!(
-                seen.insert(item.path.clone()),
-                "path collision on {} ({pa:?} {a} {pb:?} {b})",
+                seen.insert(rerun::EntityPath::from(item.path.as_str())),
+                "entity path collision on {} ({pa:?} {a} {pb:?} {b})",
                 item.path
             );
         }
@@ -213,13 +300,13 @@ fn multiple_comparisons_follow_input_order() {
     assert_eq!(
         paths(&items),
         vec![
-            "camera/image/comparisons/a/5-b/6/centroids",
-            "camera/image/comparisons/a/5-b/6/link",
-            "camera/image/comparisons/a/5-b/6/summary",
-            "camera/image/comparisons/a/1-b/2/summary",
-            "camera/image/comparisons/c/3-d/4/centroids",
-            "camera/image/comparisons/c/3-d/4/link",
-            "camera/image/comparisons/c/3-d/4/summary",
+            "camera/image/comparisons/prompt-a/5/prompt-b/6/centroids",
+            "camera/image/comparisons/prompt-a/5/prompt-b/6/link",
+            "camera/image/comparisons/prompt-a/5/prompt-b/6/summary",
+            "camera/image/comparisons/prompt-a/1/prompt-b/2/summary",
+            "camera/image/comparisons/prompt-c/3/prompt-d/4/centroids",
+            "camera/image/comparisons/prompt-c/3/prompt-d/4/link",
+            "camera/image/comparisons/prompt-c/3/prompt-d/4/summary",
         ]
     );
 }
@@ -227,7 +314,10 @@ fn multiple_comparisons_follow_input_order() {
 #[test]
 fn root_is_chosen_by_caller() {
     let items = comparison_items("cmp", &[without_centroid(full())]);
-    assert_eq!(paths(&items), vec!["cmp/comparisons/cup/1-bowl/2/summary"]);
+    assert_eq!(
+        paths(&items),
+        vec!["cmp/comparisons/prompt-cup/1/prompt-bowl/2/summary"]
+    );
 }
 
 #[test]
@@ -240,19 +330,42 @@ fn empty_slice_yields_empty_vec() {
 #[test]
 fn centroids_are_two_exact_points_labelled_with_prompt_and_id() {
     let items = comparison_items(ROOT, &[full()]);
-    let (positions, labels, colors) = points(item(&items, &format!("{BASE}/centroids")));
+    let (positions, labels, _) = points(item(&items, &format!("{BASE}/centroids")));
     assert_eq!(positions, &[[10.0, 20.0], [13.0, 16.0]]);
     assert_eq!(labels, &["cup #1".to_string(), "bowl #2".to_string()]);
-    assert_eq!(colors.len(), 2);
-    assert_ne!(colors[0], colors[1], "A and B have distinct colours");
 }
 
 #[test]
-fn centroid_colours_are_fixed_across_comparisons() {
-    let items = comparison_items(ROOT, &[full(), pair("x", 7, "y", 9)]);
-    let (_, _, c1) = points(item(&items, &format!("{BASE}/centroids")));
-    let (_, _, c2) = points(item(&items, "camera/image/comparisons/x/7-y/9/centroids"));
-    assert_eq!(c1, c2);
+fn centroid_colours_are_the_object_colours() {
+    let items = comparison_items(ROOT, &[full()]);
+    let (_, _, colors) = points(item(&items, &format!("{BASE}/centroids")));
+    assert_eq!(colors, &[object_color("cup", 1), object_color("bowl", 2)]);
+}
+
+#[test]
+fn an_object_keeps_its_colour_whether_it_is_a_or_b() {
+    let items = comparison_items(
+        ROOT,
+        &[pair("cup", 1, "bowl", 2), pair("bowl", 2, "cup", 1)],
+    );
+    let (_, _, first) = points(item(&items, &format!("{BASE}/centroids")));
+    let (_, _, second) = points(item(
+        &items,
+        "camera/image/comparisons/prompt-bowl/2/prompt-cup/1/centroids",
+    ));
+    assert_eq!(first[0], second[1]);
+    assert_eq!(first[1], second[0]);
+}
+
+#[test]
+fn empty_prompt_centroid_label_has_no_leading_space() {
+    let items = comparison_items(ROOT, &[pair("", 3, "bowl", 2)]);
+    let (_, labels, colors) = points(item(
+        &items,
+        "camera/image/comparisons/unnamed_prompt/3/prompt-bowl/2/centroids",
+    ));
+    assert_eq!(labels, &["#3".to_string(), "bowl #2".to_string()]);
+    assert_eq!(colors, &[object_color("", 3), object_color("bowl", 2)]);
 }
 
 #[test]

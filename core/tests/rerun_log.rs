@@ -247,7 +247,8 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         items.len()
     );
 
-    let centroids_path = EntityPath::from("camera/image/comparisons/cup/1-bowl/2/centroids");
+    let centroids_path =
+        EntityPath::from("camera/image/comparisons/prompt-cup/1/prompt-bowl/2/centroids");
     let chunk = chunks
         .iter()
         .find(|c| c.entity_path() == &centroids_path)

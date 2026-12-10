@@ -72,7 +72,6 @@ pub fn child(base: &str, leaf: &str) -> String {
 /// Paths this module does not build → `None`. The image item sits at `root` itself and has no
 /// recognisable path; the caller classifies it by its primitive.
 pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
-    let is_id = |s: &str| s.parse::<u32>().is_ok();
     let segments: Vec<&str> = path.split('/').collect();
     if is_comparison(&segments) {
         return Some(ItemKind::MaskComparison);
@@ -103,7 +102,6 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
 }
 
 fn is_comparison(segments: &[&str]) -> bool {
-    let is_id = |s: &str| s.parse::<u32>().is_ok();
     let [.., group, prompt_a, a_and_prompt_b, b, leaf] = segments else {
         return false;
     };
@@ -121,4 +119,8 @@ fn is_escaped_prompt(s: &str) -> bool {
         || (!s.is_empty()
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'%'))
+}
+
+fn is_id(s: &str) -> bool {
+    s.parse::<u32>().is_ok()
 }

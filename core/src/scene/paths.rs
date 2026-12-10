@@ -1,6 +1,8 @@
 //! Entity path layout [暫定]: every path the scene layer emits is built here, and `kind_of_path`
 //! parses them back here, so the layout changes in one place. `root` is always chosen by the caller.
 
+use std::fmt::Write as _;
+
 use crate::show::ItemKind;
 
 // Group segments (after `root`).
@@ -32,7 +34,7 @@ pub fn instance(root: &str, prompt_name: &str, id: u32) -> String {
     )
 }
 
-pub fn escape_prompt(prompt_name: &str) -> String {
+fn escape_prompt(prompt_name: &str) -> String {
     if prompt_name.is_empty() {
         return "_".to_string();
     }
@@ -41,7 +43,7 @@ pub fn escape_prompt(prompt_name: &str) -> String {
         if b.is_ascii_alphanumeric() || b == b'-' {
             out.push(char::from(b));
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out

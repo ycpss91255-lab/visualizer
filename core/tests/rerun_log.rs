@@ -1,8 +1,3 @@
-//! Tests for the Rerun mapping layer (`rerun_log::log_items`), using an in-memory recording sink.
-//!
-//! The memory sink is read back by decoding each `LogMsg::ArrowMsg` into a `Chunk`
-//! (rerun 0.45.0: `MemorySinkStorage::take`, `Chunk::from_arrow_msg`, `Chunk::iter_component`).
-
 use std::collections::BTreeSet;
 
 use rerun::archetypes::{Arrows3D, Boxes2D, LineStrips2D, LineStrips3D, Points2D, Points3D};
@@ -29,7 +24,6 @@ fn memory_recording() -> (RecordingStream, rerun::sink::MemorySinkStorage) {
         .expect("memory recording")
 }
 
-/// Data chunks in the sink, excluding Rerun's reserved `__*` entities.
 fn data_chunks(storage: &rerun::sink::MemorySinkStorage) -> Vec<Chunk> {
     storage
         .take()
@@ -126,7 +120,6 @@ fn logged_entity_paths_equal_item_paths() {
         .map(|c| c.entity_path().clone())
         .collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: 1 image + (annotation, mask, bbox) + bbox = 5 distinct paths.
     assert_eq!(expected.len(), 5);
 }
 
@@ -142,7 +135,6 @@ fn one_logged_row_per_item() {
 
 #[test]
 fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
-    // Rerun stores Boxes2D as centers + half sizes: bbox x=10 y=20 w=30 h=40 -> center (25, 40), half (15, 20).
     let items = segmentation_items(ROOT, &segmentation());
     let bbox_item = items
         .iter()
@@ -230,7 +222,6 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: centroids + link + summary, then summary only.
     assert_eq!(expected.len(), 4);
     assert_eq!(
         chunks.iter().map(Chunk::num_rows).sum::<usize>(),
@@ -284,7 +275,6 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
         .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: points, center, plane/outline, plane/normal, pose.
     assert_eq!(expected.len(), 5);
     assert_eq!(
         chunks.iter().map(Chunk::num_rows).sum::<usize>(),
@@ -331,7 +321,6 @@ fn pose_comparison_items_are_logged_at_their_paths() {
         .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
-    // Sanity on the fixture: target, actual, offset, summary.
     assert_eq!(expected.len(), 4);
     assert_eq!(
         chunks.iter().map(Chunk::num_rows).sum::<usize>(),
@@ -341,7 +330,6 @@ fn pose_comparison_items_are_logged_at_their_paths() {
 
 #[test]
 fn empty_labels_and_colors_send_no_text_or_color_component() {
-    // Cycle 8 rule 1: empty `labels` / `colors` -> `with_labels` / `with_colors` not called.
     let item = |path: &str, primitive: Primitive| LogItem {
         path: path.to_string(),
         primitive,
@@ -463,9 +451,6 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
     );
 }
 
-// --- Cycle 9: request_id -> one time point [暫定] ---
-
-/// Values of `timeline` in a chunk, or None when the chunk has no such timeline column.
 fn timeline_values(chunk: &Chunk, timeline: &str) -> Option<Vec<i64>> {
     let name = rerun::TimelineName::try_new(timeline).expect("non-empty timeline name");
     chunk
@@ -502,7 +487,6 @@ fn log_items_at_uses_the_given_timeline_name() {
 #[test]
 fn log_items_at_none_logs_without_the_timeline_even_after_some() {
     let (rec, storage) = memory_recording();
-    // First log at Some(7), then None on a different entity: the 7 must not stick.
     log_items_at(&rec, "request", Some(7), &frame_items("first", &frame())).expect("log at 7");
     log_items_at(&rec, "request", None, &frame_items("second", &frame()))
         .expect("log without index");

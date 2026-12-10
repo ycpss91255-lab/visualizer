@@ -1,13 +1,9 @@
-//! 2D image inputs: `Frame` → `Image`; `Segmentation` → per-instance mask + bbox.
-
 use super::{paths, LogItem, Primitive, Rgba};
 use crate::style::{label_text, object_color};
 use crate::{BBox, Frame, Instance, Mask, Segmentation};
 
-/// Class id of the instance's pixels in its own `SegmentationImage` (0 = background).
 const INSTANCE_CLASS_ID: u8 = 1;
 
-/// One `Image` item at `root`.
 pub fn frame_items(root: &str, frame: &Frame) -> Vec<LogItem> {
     let image = &frame.color;
     vec![LogItem::new(
@@ -45,7 +41,6 @@ fn instance_items(root: &str, prompt_name: &str, inst: &Instance) -> Vec<LogItem
         paths::child(&base, paths::MASK),
         segmentation_image(&inst.mask),
     ));
-    // Zero-area bbox (an empty mask has an all-zero bbox): nothing to draw.
     if inst.bbox.w != 0 && inst.bbox.h != 0 {
         items.push(LogItem::new(
             paths::child(&base, paths::BBOX),
@@ -67,7 +62,6 @@ fn segmentation_image(mask: &Mask) -> Primitive {
     }
 }
 
-/// One box. Note: `u32 as f32` is exact only up to 2^24.
 fn boxes_2d(b: &BBox, label: String, color: Rgba) -> Primitive {
     Primitive::Boxes2D {
         mins: vec![[b.x as f32, b.y as f32]],

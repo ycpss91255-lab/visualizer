@@ -1,9 +1,5 @@
-//! Entity path layout [暫定]: every path the scene layer emits is built here, and `kind_of_path`
-//! parses them back here, so the layout changes in one place. `root` is always chosen by the caller.
-
 use crate::show::ItemKind;
 
-// Group segments (after `root`).
 const PROMPTS: &str = "prompts";
 const UNNAMED_PROMPT: &str = "unnamed_prompt";
 const INSTANCES: &str = "instances";
@@ -11,7 +7,6 @@ const COMPARISONS: &str = "comparisons";
 const OBJECTS: &str = "objects";
 const POSE_COMPARISONS: &str = "pose_comparisons";
 
-// Leaves (after a group's `{id}` segment).
 pub const MASK: &str = "mask";
 pub const BBOX: &str = "bbox";
 pub const CENTROIDS: &str = "centroids";
@@ -60,19 +55,14 @@ pub fn pose_comparison(root: &str, id: u32) -> String {
     format!("{root}/{POSE_COMPARISONS}/{id}")
 }
 
-/// `{base}/{leaf}`, e.g. `child(base, MASK)`, `child(base, PLANE_OUTLINE)`.
 pub fn child(base: &str, leaf: &str) -> String {
     format!("{base}/{leaf}")
 }
 
-/// Kind of an item from its path, by the layout above (read from the end, so any `root` works).
-/// Paths this module does not build → `None`. The image item sits at `root` itself and has no
-/// recognisable path; the caller classifies it by its primitive.
 pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
     let is_id = |s: &str| s.parse::<u32>().is_ok();
     let is_pair = |s: &str| s.split_once('-').is_some_and(|(a, b)| is_id(a) && is_id(b));
     let segments: Vec<&str> = path.split('/').collect();
-    // Try leaves of one and of two segments (`plane/outline`).
     for leaf_len in [0, 1, 2] {
         let Some(split) = segments.len().checked_sub(leaf_len + 2) else {
             continue;
@@ -80,7 +70,7 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
         let (group, id) = (segments[split], segments[split + 1]);
         let leaf = segments[split + 2..].join("/");
         let kind = match (group, leaf.as_str()) {
-            (INSTANCES, "") if is_id(id) => ItemKind::Mask, // annotation context of the mask
+            (INSTANCES, "") if is_id(id) => ItemKind::Mask,
             (INSTANCES, MASK) if is_id(id) => ItemKind::Mask,
             (INSTANCES, BBOX) if is_id(id) => ItemKind::Box,
             (COMPARISONS, CENTROIDS | LINK | SUMMARY) if is_pair(id) => ItemKind::MaskComparison,

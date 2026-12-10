@@ -1,6 +1,3 @@
-//! `Style3D::validate` (API contract: "Cycle 8" rule 6 [暫定]): both fields finite and > 0,
-//! else a `StyleError` naming the field.
-
 use visualizer_core::style::{Style3D, StyleError};
 
 fn style(plane_half_size: f32, axis_length: f32) -> Style3D {

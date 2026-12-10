@@ -58,7 +58,7 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 | bind IP | `0.0.0.0` | 容器內監聽的位址 |
 | memory limit | `25%` | 伺服器端緩衝，讓晚加入的瀏覽器也看得到先前的資料 |
 
-**為什麼是兩個 port：** Rerun 0.45 的網頁 viewer 是靜態網頁（web port），載入後再依 `?url=` 連到另一個 gRPC port 取資料。issue 寫的是「一個 HTTP port」，這個落差已回報（規格缺口 6），目前先做成兩個可設定的 port。兩個 port 都要從容器對外開放（`just serve` 已加上 `-p`）。
+**為什麼是兩個 port：** Rerun 0.45 的網頁 viewer 是靜態網頁（web port），載入後再依 `?url=` 連到另一個 gRPC port 取資料。issue 寫的是「一個 HTTP port」，這個落差已回報（規格缺口 6），目前先做成兩個可設定的 port。devel 容器用 host 網路（`setup.toml` 的 `[network] mode = "host"`），兩個 port 直接開在主機上。
 
 示範程式 `core/examples/demo.rs` 只從環境變數讀設定（程式內沒有預設值）：`VIZ_BIND_IP`、`VIZ_PUBLIC_HOST`、`VIZ_WEB_PORT`、`VIZ_GRPC_PORT`、`VIZ_MEMORY_LIMIT`、`VIZ_TIMELINE`，以及選用的 `VIZ_RECORD_PATH`，由 `just serve` 設定。
 
@@ -155,11 +155,11 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 - `Server` 被 drop 時會 flush 並關閉檔案。示範程式每次請求後都會 `flush_blocking()`，因為 Ctrl+C 會直接結束行程，不會執行 drop。
 - 錄製沒有檔案大小上限，長時間錄製請留意磁碟空間。
 
-用 `just serve` 錄製：`RECORD_PATH` 是**容器內**的路徑，repo 掛載在 `/ws`：
+用 `just serve` 錄製：`RECORD_PATH` 是**容器內**的路徑，repo 掛載在 `/src/ros_node-rs`：
 
 ```sh
 mkdir -p recordings
-RECORD_PATH=/ws/recordings/demo.rrd just serve    # 檔案在 repo 的 recordings/demo.rrd
+RECORD_PATH=/src/ros_node-rs/recordings/demo.rrd just serve    # 檔案在 repo 的 recordings/demo.rrd
 ```
 
 `RECORD_PATH` 沒設或為空 → 不錄製。`*.rrd` 已列在 `.gitignore`。
@@ -197,32 +197,34 @@ RECORD_PATH=/ws/recordings/demo.rrd just serve    # 檔案在 repo 的 recording
 | `enabled` | `false` | 是否錄製（`just serve`：`RECORD_PATH` 非空即開啟） |
 | `path` | （無） | 輸出檔路徑，上層目錄必須存在 |
 
-## ROS 訂閱與 topic（待範本）
+## ROS node 與 topic
 
-ROS 2 外層（rclrs 訂閱，轉成核心型別）要等 ycpss91255-lab/ros_node-rs#1（node 範本）與 ycpss91255-lab/vision_interfaces#1（訊息型別）完成後才會加入。
-預計訂閱的訊息：`Frame`、`SegmentationResult`、`MaskComparison`、`ObjectGeometry`、`ObjectPose`、`PoseComparison`；topic 名稱依 node 規範（ros_node-rs#2）可覆蓋，確定後補在這裡。
+ROS 2 外層是 ROS 套件 `node_ros`（`ros/`，來自範本 ros_node-rs）裡的 node `visualizer`：`ros2 launch node_ros visualizer.launch.xml`（可加 `deploy_param_file:=<部署參數檔>`）。
+
+只有輸入 port，依語意命名：`frame`、`segmentation`、`mask_comparisons`、`object_geometries`、`object_poses`、`pose_comparisons`，沒有輸出 port；同一模組的 port 名稱在輸入與輸出之間不重複。每個 port 的 topic 名稱是參數 `topics.input.<port>`（預設 `~/input/<port>`），QoS 是 `qos.input.<port>.{reliability,durability,history,depth}`，預設值只在 `config/visualizer.param.yaml`，schema 是 `schema/visualizer.schema.json`。
+
+訂閱本身（訊息型別與轉成核心型別）要等 ycpss91255-lab/vision_interfaces 的訊息型別，之後補上。
 
 `request_id` 時間對齊、顯示開關、`.rrd` 錄製在核心已完成（見上方各節）；要接到 ROS 參數（param.yaml）則要等範本。
 
 ## 開發
 
-全部在 Docker 內執行，主機不跑 cargo。映像 `visualizer-dev:interim` 由 `docker/dev.Dockerfile` 建立（`rust:1-bookworm` + rustfmt／clippy），範本完成前暫用。
+全部在 Docker 內執行，主機不跑 cargo。映像由範本 ros_node-rs 的 `Dockerfile` 建立（ROS 2 Humble＋Rust，`setup.toml` 設定 `RUST_VERSION`）。
 
 ```sh
 source ~/vision_ws/env.sh
-just test     # cargo test --workspace（核心單元測試，不需 ROS）
-just lint     # cargo fmt --all --check + cargo clippy --workspace --all-targets -- -D warnings
-just serve    # 示範伺服器（見「網址與 port」）
+just test     # devel-test 映像：test/bats/unit（含 cargo test --workspace）、repo、image 三組 bats
+just lint     # devel 映像：cargo fmt --all --check + cargo clippy --workspace --all-targets --locked -- -D warnings
+just build    # devel 映像：cargo build
+just serve    # 示範伺服器（見「網址與 port」），在 devel 映像內執行
 ```
 
-`just build-image` 會被上述 recipe 自動呼叫（Docker 有快取）。
+### CI gate
 
-### CI gate（暫代範本）
+`.github/workflows/main.yaml` 來自範本：base 的 build-worker 建置 `visualizer` 映像（linux/amd64、linux/arm64，`BASE_IMAGE` 與 `RUST_VERSION` 跟 `setup.toml` 相同），打 tag 時由 release-worker 發布。
 
-`.github/workflows/ci.yaml` 是暫用的 CI，等 ros_node-rs#1 範本的 CI 完成後會換掉。
+- 觸發：`pull_request`、`merge_group`、push 到 `main`、tag `v*`。
+- 必要 check 是 job **`gate`**：確認建置成功後，在 Docker 內跑 `just test` 與 `just lint`，跟本機完全相同。
+- `test/bats/repo/` 檢查 workflow 的觸發條件、`gate` job 與 build args。
 
-- 觸發：`pull_request`、`merge_group`、push 到 `main`。
-- 必要 check 是 job **`gate`**（`ubuntu-latest`，`timeout-minutes: 60`）：安裝 `just`（鎖定版本），在 Docker 內跑 `just test` 與 `just lint`，跟本機完全相同。
-- 快取 `.cargo-home` 與 `target`，key 取自 `Cargo.lock` 與 `docker/dev.Dockerfile`。
-- `core/tests/ci_workflow.rs` 會檢查這份 workflow 的觸發條件與 `gate` job，改 workflow 時測試會擋下不合約定的修改。
 開發流程是嚴格 TDD（red → green → refactor），測試先於實作 commit。

@@ -17,7 +17,7 @@ ROS 2 topic ──(ROS 外層，待範本)──▶ 核心輸入型別 ──sce
 
 | 層 | 模組 | 內容 |
 |---|---|---|
-| Scene | `scene`（`image`、`comparison`、`spatial`、`paths`）、`style`、輸入型別 | 純函式 `輸入 → Vec<LogItem>`。`LogItem` = entity path + `Primitive`，每個 `Primitive` 一對一對應同名的 Rerun archetype。不依賴任何 crate，所有「數量與位置」的單元測試都在這層。 |
+| Scene | `scene`（`image`、`comparison`、`spatial`、`paths`）、`style`、輸入型別 | 純函式 `輸入 → Vec<LogItem>`。`LogItem` = entity path + `Primitive`，每個 `Primitive` 一對一對應同名的 Rerun archetype。只依賴 rerun 的路徑跳脫（`rerun::EntityPathPart`，用來組出與解析 entity path），不依賴其他 crate。所有「數量與位置」的單元測試都在這層。 |
 | Rerun 對映 | `rerun_log` | `log_items(&RecordingStream, &[LogItem])`：把 primitive 轉成 `rerun::*` archetype 並記錄。只有這層（與 `serve`）依賴 `rerun`（鎖定 `=0.45.0`）。 |
 | 網頁伺服器 | `serve` | 在容器內啟動 Rerun gRPC 資料伺服器（`serve_grpc`）與網頁 viewer（`serve_web_viewer`），可同時錄製 `.rrd`。 |
 
@@ -30,7 +30,7 @@ index = timeline.index(&request_id)              // request_id → 序號
 rerun_log::log_items_at(rec, "request", index, &items)
 ```
 
-輸入型別（`Frame`、`Segmentation`、`MaskComparison`、`ObjectGeometry`、`ObjectPose`、`PoseComparison`）是自己的型別，對應 vision_interfaces#1；ROS 外層只負責訂閱並轉成這些型別。
+輸入型別（`Frame`、`Segmentation`、`MaskComparison`、`ObjectGeometry`、`ObjectPose`、`PoseComparison`）是自己的型別，欄位對齊 vision_interfaces v0.1.0（`Segmentation` 對應 `SegmentationResult`）；ROS 外層只負責訂閱並轉成這些型別。物體由 (`prompt_name`, `instance_id`) 識別：`Segmentation` 帶一個 `prompt_name` 與多個 `Instance`（`instance_id`、`mask`、`bbox`、`confidence`），`ObjectGeometry`、`ObjectPose`、`PoseComparison` 各帶 `prompt_name`、`instance_id`，`MaskComparison` 的兩端是 `prompt_name_a`／`instance_id_a` 與 `prompt_name_b`／`instance_id_b`。`Frame` 只顯示 `color` 影像，depth 與 camera_info 在 v1 不顯示。
 
 ## 網址與 port
 
@@ -66,24 +66,56 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 
 `root` 由呼叫端決定（ROS 層／參數），核心沒有寫死。示範程式用 `camera/image`（2D）與 `scene`（3D）。
 
+entity path 依 prompt 分組，有兩種寫法，都保證不同 prompt 不會共用同一個 path：
+
+- **instance、object、pose comparison**：`{root}/{g}/instances/{id}`、`{root}/{g}/objects/{id}`、`{root}/{g}/pose_comparisons/{id}`。`prompt_name` 非空時 `{g}` 寫成 `prompts/{名稱}`；空名稱寫成 `unnamed_prompt`。兩者在不同的群組底下，名稱剛好是 `_` 或 `unnamed_prompt` 的 prompt 照常放在 `prompts/` 下，不會相撞。
+- **mask comparison**：`{root}/comparisons/{sa}/{a}/{sb}/{b}`，`{a}`、`{b}` 是兩端的 `instance_id`。`prompt_name` 非空時 `{s}` 寫成 `prompt-{名稱}`；空名稱寫成 `unnamed_prompt`。非空名稱一定以 `prompt-` 開頭，所以兩者不會相撞。
+
+`{名稱}` 用 Rerun entity path 的單段跳脫（`rerun::EntityPathPart`）：一般字元、`_`、中文原樣保留，只有 `/`、空白這類特殊字元加反斜線跳脫，Rerun 解析回來剛好是一段且等於原名。
+
 | 輸入 | Entity path | Rerun archetype |
 |---|---|---|
-| `Frame` | `{root}` | `Image`（Rgb8→RGB、Bgr8→BGR、Mono8→L，位元組原樣傳遞） |
-| `Segmentation`（每個 instance） | `{root}/instances/{id}` | `AnnotationContext`（class 1 的標籤與顏色；只在有 mask 時） |
-| | `{root}/instances/{id}/mask` | `SegmentationImage`（非 0 → 1；只在有 mask 時） |
-| | `{root}/instances/{id}/bbox` | `Boxes2D`（一個框，含標籤；面積為 0 時不送） |
-| `MaskComparison` | `{root}/comparisons/{a_id}-{b_id}/centroids` | `Points2D`（A、B 兩個質心，標籤 `A #{a_id}`、`B #{b_id}`） |
-| | `…/link` | `LineStrips2D`（A→B 連線，標籤 `{distance:.1} px`） |
-| | `…/summary` | `TextDocument`（dx、dy、distance、boundary_distance、non_overlap_pixels，未提供的省略） |
-| `ObjectGeometry` | `{root}/objects/{id}/points` | `Points3D`（點雲，instance 顏色） |
-| | `{root}/objects/{id}/center` | `Points3D`（中心點，標籤 `#{id}`） |
-| | `{root}/objects/{id}/plane/outline` | `LineStrips3D`（中心投影到平面上的正方形外框） |
-| | `{root}/objects/{id}/plane/normal` | `Arrows3D`（法向量） |
-| `ObjectPose` | `{root}/objects/{id}/pose` | `Arrows3D`（x／y／z 軸，紅／綠／藍） |
-| `PoseComparison` | `{root}/pose_comparisons/{id}/target` | `Arrows3D`（目標姿態軸，半透明） |
-| | `…/actual` | `Arrows3D`（實際姿態軸，不透明） |
-| | `…/offset` | `LineStrips3D`（目標→實際連線，黃色，標籤 `{distance:.3} m`） |
+| `Frame` | `{root}` | `Image`（`color` 影像；Rgb8→RGB、Bgr8→BGR、Mono8→L，位元組原樣傳遞） |
+| `Segmentation`（每個 instance） | `{root}/{g}/instances/{id}` | `AnnotationContext`（class 1 的標籤與顏色） |
+| | `…/instances/{id}/mask` | `SegmentationImage`（非 0 → 1） |
+| | `…/instances/{id}/bbox` | `Boxes2D`（一個框，含標籤；面積為 0 時不送） |
+| `MaskComparison` | `{root}/comparisons/{sa}/{a}/{sb}/{b}/centroids` | `Points2D`（兩個質心，標籤 `{prompt_name} #{id}`，各自物體的顏色） |
+| | `…/link` | `LineStrips2D`（A→B 連線，標籤 `{centroid_distance:.1} px`） |
+| | `…/summary` | `TextDocument`（dx、dy、distance、hausdorff、gap、non_overlap、overlap、a_pixels、b_pixels，只列出有計算的指標） |
+| `ObjectGeometry` | `{root}/{g}/objects/{id}/points` | `Points3D`（點雲，物體顏色） |
+| | `…/objects/{id}/center` | `Points3D`（`centroid`，標籤 `{prompt_name} #{id}`） |
+| | `…/objects/{id}/plane/outline` | `LineStrips3D`（中心投影到平面上的正方形外框，標籤 `inliers {plane_inlier_ratio:.2} rmse {plane_rmse:.3} m`） |
+| | `…/objects/{id}/plane/normal` | `Arrows3D`（平面法向量，物體顏色） |
+| `ObjectPose` | `{root}/{g}/objects/{id}/pose` | `Arrows3D`（x／y／z 軸，紅／綠／藍） |
+| | `…/objects/{id}/pose/normal` | `Arrows3D`（`normal` 箭頭，物體顏色，無標籤） |
+| `PoseComparison` | `{root}/{g}/pose_comparisons/{id}/target` | `Points3D`（目標位置 = 量測位置 − (dx, dy, dz)，物體顏色 alpha 128，標籤 `target`） |
+| | `…/actual` | `Points3D`（量測位置，取自同一請求、同一 (`prompt_name`, `instance_id`) 的第一個 `ObjectPose`，物體顏色，標籤 `actual`） |
+| | `…/offset` | `LineStrips3D`（目標→量測連線，黃色，標籤 `{distance:.3} m`） |
 | | `…/summary` | `TextDocument`（dx、dy、dz、distance，單位 m） |
+
+範例（`root` 為 `camera/image` 或 `scene`；測試 `core/tests/readme_paths.rs` 確認每一行都由對應的 scene 函式產生）：
+
+```entity-path-examples
+camera/image/prompts/cup/instances/1
+camera/image/prompts/cup/instances/1/mask
+camera/image/prompts/杯子/instances/2/bbox
+camera/image/prompts/a\/b/instances/4/bbox
+camera/image/unnamed_prompt/instances/3/mask
+camera/image/comparisons/prompt-cup/1/prompt-bowl/2/centroids
+camera/image/comparisons/prompt-cup/1/unnamed_prompt/3/link
+camera/image/comparisons/unnamed_prompt/3/prompt-bowl/2/summary
+scene/prompts/cup/objects/1/points
+scene/prompts/cup/objects/1/center
+scene/prompts/cup/objects/1/plane/outline
+scene/prompts/cup/objects/1/plane/normal
+scene/prompts/cup/objects/1/pose
+scene/prompts/cup/objects/1/pose/normal
+scene/unnamed_prompt/objects/3/pose
+scene/prompts/cup/pose_comparisons/1/target
+scene/prompts/cup/pose_comparisons/1/actual
+scene/prompts/cup/pose_comparisons/1/offset
+scene/unnamed_prompt/pose_comparisons/3/summary
+```
 
 座標：2D 是影像像素（原點左上、y 向下）；3D 是相機光學座標系（REP 103/105：x 右、y 下、z 前），單位公尺。
 每個 instance／物件是獨立的 entity，所以重疊的 mask 都看得到，也可以個別開關。
@@ -91,15 +123,23 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 ## 顯示規則 [暫定]
 
 **標籤與數字格式**
-- instance 標籤：`"{label} {confidence:.2}"`，例 `cup 0.87`；label 為空 → `#{id} 0.87`。
+- instance 標籤：`{prompt_name} #{id} {confidence:.2}`；`prompt_name` 為空時寫成 `#{id} {confidence:.2}`，前面不留空格。例（測試確認由 `segmentation_items` 產生）：
+
+```label-examples
+cup #1 0.87
+red cup #2 0.50
+#3 0.87
+```
+
+- 物體標籤（mask 比對的質心、`ObjectGeometry` 的 center）：`{prompt_name} #{id}`，空名稱 → `#{id}`。
 - 信心值非有限（NaN、±inf）→ `?`；有限值**不 clamp**（負值或大於 1 照原樣顯示，方便看出上游錯誤）。
 - 像素距離 `{:.1} px`、公尺距離 `{:.3} m`；非有限 → `?`。
 - 四捨五入後為 0 的數字不帶負號：`-0.00001` → `0.0 px`／`0.000 m`／信心值 `0.00`。
 
 **顏色**
-- instance／物件顏色：固定 10 色調色盤 `PALETTE[id % 10]`（不透明），同一個 id 在每一幀、每種輸入都同色。
-- mask 比對：A 質心 `[255,64,64]`、B 質心 `[64,160,255]`；連線用 Rerun 預設色。
-- 姿態軸：x 紅、y 綠、z 藍；姿態比對的目標軸 alpha 128，連線黃色。
+- instance／物件顏色：固定 10 色調色盤 `PALETTE`（不透明），依 (`prompt_name`, `instance_id`) 決定，同一個物體在每一幀、每種輸入都同色。
+- mask 比對：兩個質心各用自己物體的顏色（和該 instance 的 mask／bbox 一致）；連線用 Rerun 預設色。
+- 姿態軸：x 紅、y 綠、z 藍；`pose/normal` 箭頭用物體顏色。姿態比對：actual 用物體顏色，target 同色 alpha 128，連線黃色。
 
 **略過與防護**
 - bbox 的 `w == 0 || h == 0`（空 mask 的 bbox 全為 0）→ 不送 bbox，mask 仍送出。
@@ -107,14 +147,14 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 - 點雲中任一座標非有限的點會被丟掉；全部丟掉時不送 points。
 - `ObjectGeometry.center` 非有限 → 不送 center 與平面；`Plane.d` 非有限，或法向量為 0／非有限 → 不送平面。
 - `ObjectPose.position` 非有限，或四元數為 0／非有限 → 不送 pose。四元數會先正規化，且不會因分量過大而溢位。
-- `PoseComparison`：target／actual 的 position 非有限 → 不送該組軸與 offset 線，summary 照送（非有限數字顯示 `?`）。
-- `MaskComparison`：質心 a 或 b 非有限 → 不送 centroids 與 link，summary 照送；三個指標都是 None → 不送 summary。
+- `PoseComparison`：找不到對應的 `ObjectPose`、量測位置非有限，或 target 超出 f32 範圍 → 只送 summary（非有限數字顯示 `?`）。dx、dy、dz 有限但 distance 非有限 → 照樣畫點和線，標籤 `? m`。
+- `MaskComparison`：質心 a 或 b 非有限 → 不送 centroids 與 link，summary 照送；質心有限但 `centroid_distance` 非有限 → link 標籤 `? px`。未計算的值（長度為 NaN、像素數為 −1）不列入 summary；全部未計算時 summary 為 `(no metrics)`。
 - f64 → f32 溢位成 ±inf 也算非有限。
 - labels／colors 為空時不送該 component（Rerun 用預設值）。
 
 **輸入契約（不檢查，由呼叫端保證）**
-- 同一則訊息內 id 唯一：instance id、mask 比對的 (a_id, b_id)、姿態比對 id。重複時 entity path 會相撞，後者蓋掉前者。
-- `geometry_items` 與 `pose_items` 共用 `{root}/objects/{id}`，兩者要給同一個 root，同一物件的幾何和姿態才會在同一個 entity 下。
+- 同一則訊息內物體識別唯一：(`prompt_name`, `instance_id`)、mask 比對的兩端組合、姿態比對的 (`prompt_name`, `instance_id`)。重複時 entity path 會相撞，後者蓋掉前者。
+- `geometry_items` 與 `pose_items` 共用 `{root}/{g}/objects/{id}`，兩者要給同一個 root，同一物件的幾何和姿態才會在同一個 entity 下。
 
 ## request_id 時間對齊 [暫定]
 
@@ -138,14 +178,14 @@ grpc_url = rerun+http://{public_host}:{grpc_port}/proxy
 | 欄位 | 預設 | 控制的 item |
 |---|---|---|
 | `image` | `true` | `Frame` 影像 |
-| `masks` | `true` | `instances/{id}`（AnnotationContext）與 `instances/{id}/mask` |
-| `boxes` | `true` | `instances/{id}/bbox` |
-| `mask_comparisons` | `true` | `comparisons/{a}-{b}/` 下的 centroids、link、summary |
-| `point_clouds` | `true` | `objects/{id}/points` |
-| `centers` | `true` | `objects/{id}/center` |
-| `planes` | `true` | `objects/{id}/plane/outline`、`plane/normal` |
-| `poses` | `true` | `objects/{id}/pose` |
-| `pose_comparisons` | `true` | `pose_comparisons/{id}/` 下的 target、actual、offset、summary |
+| `masks` | `true` | `…/instances/{id}`（AnnotationContext）與 `…/instances/{id}/mask` |
+| `boxes` | `true` | `…/instances/{id}/bbox` |
+| `mask_comparisons` | `true` | `comparisons/{sa}/{a}/{sb}/{b}/` 下的 centroids、link、summary |
+| `point_clouds` | `true` | `…/objects/{id}/points` |
+| `centers` | `true` | `…/objects/{id}/center` |
+| `planes` | `true` | `…/objects/{id}/plane/outline`、`plane/normal` |
+| `poses` | `true` | `…/objects/{id}/pose`、`pose/normal` |
+| `pose_comparisons` | `true` | `…/pose_comparisons/{id}/` 下的 target、actual、offset、summary |
 
 ## `.rrd` 錄製 [暫定]
 

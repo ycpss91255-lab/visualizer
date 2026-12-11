@@ -55,15 +55,15 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
 /// Square patch outline centred on `center` projected onto the plane, plus the normal arrow.
 /// Degenerate plane (zero / non-finite normal, non-finite d) → no items.
 fn plane_items(base: &str, obj: &ObjectGeometry, color: Rgba, style: &Style3D) -> Vec<LogItem> {
-    let [a, b, c, d] = obj.plane;
-    let Some((n, len)) = vec3::normalize_with_norm([a, b, c]) else {
+    let [nx, ny, nz, offset] = obj.plane;
+    let Some((n, len)) = vec3::normalize_with_norm([nx, ny, nz]) else {
         return vec![];
     };
-    if !d.is_finite() {
+    if !offset.is_finite() {
         return vec![];
     }
     let center = obj.centroid;
-    let d = d / len;
+    let d = offset / len;
     let c = vec3::sub(center, vec3::scale(n, vec3::dot(n, center) + d));
     let (u, v) = plane_basis(n);
     let h = f64::from(style.plane_half_size);
@@ -96,14 +96,21 @@ fn plane_items(base: &str, obj: &ObjectGeometry, color: Rgba, style: &Style3D) -
         ),
         LogItem::new(
             paths::child(base, paths::PLANE_NORMAL),
-            Primitive::Arrows3D {
-                origins: vec![vec3::to_f32(c)],
-                vectors: vec![vec3::to_f32(vec3::scale(n, f64::from(style.axis_length)))],
-                labels: vec![],
-                colors: vec![color],
-            },
+            normal_arrow(vec3::to_f32(c), n, color, style),
         ),
     ]
+}
+
+fn normal_arrow(origin: [f32; 3], unit_normal: Vec3, color: Rgba, style: &Style3D) -> Primitive {
+    Primitive::Arrows3D {
+        origins: vec![origin],
+        vectors: vec![vec3::to_f32(vec3::scale(
+            unit_normal,
+            f64::from(style.axis_length),
+        ))],
+        labels: vec![],
+        colors: vec![color],
+    }
 }
 
 /// Orthonormal in-plane basis `(u, v)` for unit normal `n`: u = normalize(n × X̂),
@@ -142,12 +149,12 @@ fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogI
     ) {
         items.push(LogItem::new(
             paths::child(&base, paths::POSE_NORMAL),
-            Primitive::Arrows3D {
-                origins: vec![origin],
-                vectors: vec![vec3::to_f32(vec3::scale(n, f64::from(style.axis_length)))],
-                labels: vec![],
-                colors: vec![object_color(&pose.prompt_name, pose.instance_id)],
-            },
+            normal_arrow(
+                origin,
+                n,
+                object_color(&pose.prompt_name, pose.instance_id),
+                style,
+            ),
         ));
     }
     items

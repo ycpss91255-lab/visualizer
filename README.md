@@ -211,7 +211,7 @@ RECORD_PATH=/src/ros_node-rs/recordings/demo.rrd just serve    # 檔案在 repo 
 
 ## 參數與暫定預設值
 
-核心的 config／style struct **沒有 `Default`**（D50）：預設值之後放在 `config/visualizer.param.yaml`（待 ros_node-rs 範本），由 ROS 層載入並傳進核心。下表的預設值是暫定的，目前只用在示範程式與 `just serve`。
+核心的 config／style struct **沒有 `Default`**（D50）：預設值只在 `config/visualizer.param.yaml`（`serve.*`、`record.*`、`timeline.*`、`show.*`、`style.*`），型別與範圍由 `schema/visualizer.schema.json` 檢查；node 讀取這些參數並建出核心 struct 的部分隨 ROS 訂閱層加入。參數檔只放範例值（`public_host: localhost`、相對的 `record.path`），實際部署的主機名或 IP 放在部署參數檔或用 `-p` 覆寫。下表的預設值是暫定的。
 
 `Style3D`（3D 顯示大小，公尺；ROS 層載入參數時呼叫 `Style3D::validate()`，兩欄都必須是有限且 > 0）：
 
@@ -245,7 +245,7 @@ ROS 2 外層是 ROS 套件 `node_ros`（`ros/`，來自範本 ros_node-rs）裡�
 
 訂閱本身（訊息型別與轉成核心型別）要等 ycpss91255-lab/vision_interfaces 的訊息型別，之後補上。
 
-`request_id` 時間對齊、顯示開關、`.rrd` 錄製在核心已完成（見上方各節）；要接到 ROS 參數（param.yaml）則要等範本。
+`request_id` 時間對齊、顯示開關、`.rrd` 錄製在核心已完成（見上方各節），對應的參數（`timeline.*`、`show.*`、`record.*`）已在 `config/visualizer.param.yaml` 與 schema 中；node 宣告並讀取這些參數隨 ROS 訂閱層加入。
 
 ## 程式說明（依模組）
 

@@ -128,13 +128,153 @@
             "input"
           ],
           "additionalProperties": false
+        },
+        "serve": {
+          "type": "object",
+          "properties": {
+            "bind_ip": {
+              "$ref": "#/definitions/nonempty"
+            },
+            "public_host": {
+              "$ref": "#/definitions/nonempty"
+            },
+            "web_port": {
+              "$ref": "#/definitions/port"
+            },
+            "grpc_port": {
+              "$ref": "#/definitions/port"
+            },
+            "memory_limit": {
+              "type": "string",
+              "pattern": "^(unlimited|(100(\\.0+)?|[1-9][0-9]?(\\.[0-9]+)?|0\\.[0-9]*[1-9][0-9]*)%|[1-9][0-9]*B|([1-9][0-9]*(\\.[0-9]+)?|0\\.[0-9]*[1-9][0-9]*)(kB|MB|GB|TB|KiB|MiB|GiB|TiB))$"
+            }
+          },
+          "required": [
+            "bind_ip",
+            "public_host",
+            "web_port",
+            "grpc_port",
+            "memory_limit"
+          ],
+          "additionalProperties": false
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "path": {
+              "$ref": "#/definitions/nonempty"
+            }
+          },
+          "required": [
+            "enabled",
+            "path"
+          ],
+          "additionalProperties": false
+        },
+        "timeline": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/definitions/nonempty"
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "name",
+            "capacity"
+          ],
+          "additionalProperties": false
+        },
+        "show": {
+          "type": "object",
+          "properties": {
+            "image": {
+              "type": "boolean"
+            },
+            "masks": {
+              "type": "boolean"
+            },
+            "boxes": {
+              "type": "boolean"
+            },
+            "mask_comparisons": {
+              "type": "boolean"
+            },
+            "point_clouds": {
+              "type": "boolean"
+            },
+            "centers": {
+              "type": "boolean"
+            },
+            "planes": {
+              "type": "boolean"
+            },
+            "poses": {
+              "type": "boolean"
+            },
+            "pose_comparisons": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "image",
+            "masks",
+            "boxes",
+            "mask_comparisons",
+            "point_clouds",
+            "centers",
+            "planes",
+            "poses",
+            "pose_comparisons"
+          ],
+          "additionalProperties": false
+        },
+        "style": {
+          "type": "object",
+          "properties": {
+            "plane_half_size": {
+              "$ref": "#/definitions/size"
+            },
+            "axis_length": {
+              "$ref": "#/definitions/size"
+            }
+          },
+          "required": [
+            "plane_half_size",
+            "axis_length"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
         "topics",
-        "qos"
+        "qos",
+        "serve",
+        "record",
+        "timeline",
+        "show",
+        "style"
       ],
       "additionalProperties": false
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "nonempty": {
+      "type": "string",
+      "minLength": 1
     }
   },
   "properties": {

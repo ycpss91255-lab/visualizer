@@ -40,3 +40,28 @@
           durability: volatile
           history: keep_last
           depth: 10
+    serve:
+      bind_ip: 0.0.0.0
+      public_host: localhost
+      web_port: 9090
+      grpc_port: 9876
+      memory_limit: 25%
+    record:
+      enabled: false
+      path: recordings/visualizer.rrd
+    timeline:
+      name: request
+      capacity: 64
+    show:
+      image: true
+      masks: true
+      boxes: true
+      mask_comparisons: true
+      point_clouds: true
+      centers: true
+      planes: true
+      poses: true
+      pose_comparisons: true
+    style:
+      plane_half_size: 0.15
+      axis_length: 0.1

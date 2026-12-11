@@ -2,8 +2,8 @@
 
 use super::{paths, LogItem, Primitive, Rgba};
 use crate::style::{
-    fixed_text, metres_text, object_color, object_text, Style3D, AXIS_COLORS, AXIS_LABELS,
-    POSE_OFFSET_COLOR,
+    fixed_text, metres_text, object_color, object_text, target_color, Style3D, AXIS_COLORS,
+    AXIS_LABELS, POSE_ACTUAL_LABEL, POSE_OFFSET_COLOR, POSE_TARGET_LABEL,
 };
 use crate::vec3::{self, Vec3};
 use crate::{ObjectGeometry, ObjectPose, PoseComparison};
@@ -133,7 +133,7 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
 fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogItem> {
     let base = paths::object(root, &pose.prompt_name, pose.instance_id);
     let mut items = Vec::with_capacity(2);
-    if let Some(primitive) = pose_axes(pose, style, AXIS_COLORS) {
+    if let Some(primitive) = pose_axes(pose, style) {
         items.push(LogItem::new(paths::child(&base, paths::POSE), primitive));
     }
     if let (Some(origin), Some(n)) = (
@@ -155,7 +155,7 @@ fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogI
 
 /// x/y/z axes of `pose` as one `Arrows3D` (length `style.axis_length`); `None` for a zero / non-finite
 /// quaternion or a non-finite position.
-fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
+fn pose_axes(pose: &ObjectPose, style: &Style3D) -> Option<Primitive> {
     let origin = vec3::to_finite_f32(pose.position)?;
     let axes = vec3::quat_axes(pose.orientation)?;
     let length = f64::from(style.axis_length);
@@ -166,7 +166,7 @@ fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Pr
             .map(|&a| vec3::to_f32(vec3::scale(a, length)))
             .collect(),
         labels: AXIS_LABELS.map(String::from).to_vec(),
-        colors: colors.to_vec(),
+        colors: AXIS_COLORS.to_vec(),
     })
 }
 
@@ -195,20 +195,19 @@ fn single_pose_comparison_items(
         Some((vec3::to_finite_f32(target)?, vec3::to_finite_f32(measured)?))
     }) {
         let color = object_color(&cmp.prompt_name, cmp.instance_id);
-        let [r, g, b, _] = color;
         items.push(LogItem::new(
             paths::child(&base, paths::TARGET),
             Primitive::Points3D {
                 positions: vec![target],
-                labels: vec![paths::TARGET.to_string()],
-                colors: vec![[r, g, b, 128]],
+                labels: vec![POSE_TARGET_LABEL.to_string()],
+                colors: vec![target_color(color)],
             },
         ));
         items.push(LogItem::new(
             paths::child(&base, paths::ACTUAL),
             Primitive::Points3D {
                 positions: vec![actual],
-                labels: vec![paths::ACTUAL.to_string()],
+                labels: vec![POSE_ACTUAL_LABEL.to_string()],
                 colors: vec![color],
             },
         ));

@@ -32,6 +32,14 @@ pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 2
 /// Colour of the target → actual offset line.
 pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];
 
+pub const POSE_TARGET_LABEL: &str = "target";
+pub const POSE_ACTUAL_LABEL: &str = "actual";
+
+pub fn target_color(color: Rgba) -> Rgba {
+    let [r, g, b, _] = color;
+    [r, g, b, 128]
+}
+
 // ---- Text ----
 
 /// Pose axis labels, in the order of `AXIS_COLORS`.

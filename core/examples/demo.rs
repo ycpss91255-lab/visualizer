@@ -244,7 +244,6 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
         SCENE_ROOT,
         &[pose_comparison],
         &[actual],
-        &STYLE,
     ));
     items
 }

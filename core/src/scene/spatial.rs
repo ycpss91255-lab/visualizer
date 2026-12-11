@@ -168,7 +168,6 @@ pub fn pose_comparison_items(
     root: &str,
     comparisons: &[PoseComparison],
     poses: &[ObjectPose],
-    _style: &Style3D,
 ) -> Vec<LogItem> {
     comparisons
         .iter()

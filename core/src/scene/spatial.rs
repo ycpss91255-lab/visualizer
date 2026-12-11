@@ -1,7 +1,7 @@
 use super::{paths, LogItem, Primitive, Rgba};
 use crate::style::{
-    fixed_text, metres_text, object_color, object_text, Style3D, AXIS_COLORS, AXIS_LABELS,
-    POSE_OFFSET_COLOR, TARGET_AXIS_COLORS,
+    fixed_text, metres_text, object_color, object_text, target_color, Style3D, AXIS_COLORS,
+    AXIS_LABELS, POSE_ACTUAL_LABEL, POSE_OFFSET_COLOR, POSE_TARGET_LABEL,
 };
 use crate::vec3::{self, Vec3};
 use crate::{ObjectGeometry, ObjectPose, PoseComparison};
@@ -129,7 +129,7 @@ pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogI
 fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogItem> {
     let base = paths::object(root, &pose.prompt_name, pose.instance_id);
     let mut items = Vec::with_capacity(2);
-    if let Some(primitive) = pose_axes(pose, style, AXIS_COLORS) {
+    if let Some(primitive) = pose_axes(pose, style) {
         items.push(LogItem::new(paths::child(&base, paths::POSE), primitive));
     }
     if let (Some(origin), Some(n)) = (
@@ -149,7 +149,7 @@ fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogI
     items
 }
 
-fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {
+fn pose_axes(pose: &ObjectPose, style: &Style3D) -> Option<Primitive> {
     let origin = vec3::to_finite_f32(pose.position)?;
     let axes = vec3::quat_axes(pose.orientation)?;
     let length = f64::from(style.axis_length);
@@ -160,34 +160,50 @@ fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Pr
             .map(|&a| vec3::to_f32(vec3::scale(a, length)))
             .collect(),
         labels: AXIS_LABELS.map(String::from).to_vec(),
-        colors: colors.to_vec(),
+        colors: AXIS_COLORS.to_vec(),
     })
 }
 
 pub fn pose_comparison_items(
     root: &str,
     comparisons: &[PoseComparison],
-    style: &Style3D,
+    poses: &[ObjectPose],
 ) -> Vec<LogItem> {
     comparisons
         .iter()
-        .flat_map(|cmp| single_pose_comparison_items(root, cmp, style))
+        .flat_map(|cmp| single_pose_comparison_items(root, cmp, poses))
         .collect()
 }
 
-fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3D) -> Vec<LogItem> {
-    let base = paths::pose_comparison(root, cmp.id);
+fn single_pose_comparison_items(
+    root: &str,
+    cmp: &PoseComparison,
+    poses: &[ObjectPose],
+) -> Vec<LogItem> {
+    let base = paths::pose_comparison(root, &cmp.prompt_name, cmp.instance_id);
     let mut items = Vec::with_capacity(4);
-    if let Some(primitive) = pose_axes(&cmp.target, style, TARGET_AXIS_COLORS) {
-        items.push(LogItem::new(paths::child(&base, paths::TARGET), primitive));
-    }
-    if let Some(primitive) = pose_axes(&cmp.actual, style, AXIS_COLORS) {
-        items.push(LogItem::new(paths::child(&base, paths::ACTUAL), primitive));
-    }
-    if let (Some(target), Some(actual)) = (
-        vec3::to_finite_f32(cmp.target.position),
-        vec3::to_finite_f32(cmp.actual.position),
-    ) {
+    if let Some((target, actual)) = measured_pose(cmp, poses).and_then(|pose| {
+        let measured = pose.position;
+        let target = vec3::sub(measured, [cmp.dx, cmp.dy, cmp.dz]);
+        Some((vec3::to_finite_f32(target)?, vec3::to_finite_f32(measured)?))
+    }) {
+        let color = object_color(&cmp.prompt_name, cmp.instance_id);
+        items.push(LogItem::new(
+            paths::child(&base, paths::TARGET),
+            Primitive::Points3D {
+                positions: vec![target],
+                labels: vec![POSE_TARGET_LABEL.to_string()],
+                colors: vec![target_color(color)],
+            },
+        ));
+        items.push(LogItem::new(
+            paths::child(&base, paths::ACTUAL),
+            Primitive::Points3D {
+                positions: vec![actual],
+                labels: vec![POSE_ACTUAL_LABEL.to_string()],
+                colors: vec![color],
+            },
+        ));
         items.push(LogItem::new(
             paths::child(&base, paths::OFFSET),
             Primitive::LineStrips3D {
@@ -209,4 +225,12 @@ fn single_pose_comparison_items(root: &str, cmp: &PoseComparison, style: &Style3
         Primitive::TextDocument { text: summary },
     ));
     items
+}
+
+fn measured_pose<'a>(cmp: &PoseComparison, poses: &'a [ObjectPose]) -> Option<&'a ObjectPose> {
+    poses.iter().find(|pose| {
+        pose.request_id == cmp.request_id
+            && pose.prompt_name == cmp.prompt_name
+            && pose.instance_id == cmp.instance_id
+    })
 }

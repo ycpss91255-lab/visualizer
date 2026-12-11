@@ -202,9 +202,8 @@ pub struct ObjectPose {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparison {
     pub request_id: String,
-    pub id: u32,
-    pub target: ObjectPose,
-    pub actual: ObjectPose,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub dx: f64,
     pub dy: f64,
     pub dz: f64,

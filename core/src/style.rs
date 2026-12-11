@@ -22,8 +22,15 @@ pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
 }
 
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
-pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
 pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];
+
+pub const POSE_TARGET_LABEL: &str = "target";
+pub const POSE_ACTUAL_LABEL: &str = "actual";
+
+pub fn target_color(color: Rgba) -> Rgba {
+    let [r, g, b, _] = color;
+    [r, g, b, 128]
+}
 
 pub const AXIS_LABELS: [&str; 3] = ["x", "y", "z"];
 

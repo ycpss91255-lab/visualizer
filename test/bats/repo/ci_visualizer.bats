@@ -106,3 +106,11 @@ arg_default() {
   grep -qF 'test/bats/unit' "${t}"
   grep -qF 'cargo test --workspace --locked' "${RS_SRC}/test/bats/unit/08_cargo_test.bats"
 }
+
+@test "gate job 本身執行 just lint" {
+  [ -f "${MAIN}" ] || { echo "missing main.yaml"; false; }
+  local runs
+  runs="$(yq '.jobs | to_entries | map(select((.value.name // .key) == "gate")) | .[].value.steps[].run // ""' "${MAIN}")"
+  echo "gate run steps:"; echo "${runs}"
+  grep -qE '(^|[;&|[:space:]])just lint([[:space:]]|$)' <<<"${runs}"
+}

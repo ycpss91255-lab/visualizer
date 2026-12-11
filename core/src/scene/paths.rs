@@ -18,6 +18,7 @@ pub const CENTER: &str = "center";
 pub const PLANE_OUTLINE: &str = "plane/outline";
 pub const PLANE_NORMAL: &str = "plane/normal";
 pub const POSE: &str = "pose";
+pub const POSE_NORMAL: &str = "pose/normal";
 pub const TARGET: &str = "target";
 pub const ACTUAL: &str = "actual";
 pub const OFFSET: &str = "offset";
@@ -60,8 +61,8 @@ pub fn comparison(root: &str, prompt_a: &str, a_id: u32, prompt_b: &str, b_id: u
     )
 }
 
-pub fn object(root: &str, id: u32) -> String {
-    format!("{root}/{OBJECTS}/{id}")
+pub fn object(root: &str, prompt_name: &str, id: u32) -> String {
+    format!("{root}/{}/{OBJECTS}/{id}", prompt_group(prompt_name))
 }
 
 pub fn pose_comparison(root: &str, id: u32) -> String {
@@ -91,7 +92,7 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
             (OBJECTS, POINTS) if is_id(id) => ItemKind::PointCloud,
             (OBJECTS, CENTER) if is_id(id) => ItemKind::Center,
             (OBJECTS, PLANE_OUTLINE | PLANE_NORMAL) if is_id(id) => ItemKind::Plane,
-            (OBJECTS, POSE) if is_id(id) => ItemKind::Pose,
+            (OBJECTS, POSE | POSE_NORMAL) if is_id(id) => ItemKind::Pose,
             (POSE_COMPARISONS, TARGET | ACTUAL | OFFSET | SUMMARY) if is_id(id) => {
                 ItemKind::PoseComparison
             }

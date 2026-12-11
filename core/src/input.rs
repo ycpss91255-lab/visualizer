@@ -178,26 +178,25 @@ pub struct MaskComparison {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Plane {
-    pub normal: [f64; 3],
-    pub d: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometry {
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
+    pub centroid: [f64; 3],
     pub points: Vec<[f32; 3]>,
-    pub center: [f64; 3],
-    pub plane: Option<Plane>,
+    pub plane: [f64; 4],
+    pub plane_inlier_ratio: f64,
+    pub plane_rmse: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPose {
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
+    pub normal: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq)]

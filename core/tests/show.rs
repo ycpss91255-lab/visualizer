@@ -6,7 +6,7 @@ use visualizer_core::show::{filter_items, kind_of, ItemKind, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
     BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
-    PixelFormat, Plane, PoseComparison, Segmentation,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const STYLE: Style3D = Style3D {
@@ -32,9 +32,24 @@ fn req() -> String {
 fn pose(id: u32, position: [f64; 3]) -> ObjectPose {
     ObjectPose {
         request_id: req(),
-        id,
+        prompt_name: "cup".into(),
+        instance_id: id,
         position,
         orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
+    }
+}
+
+fn geometry(prompt_name: &str, instance_id: u32) -> ObjectGeometry {
+    ObjectGeometry {
+        request_id: req(),
+        prompt_name: prompt_name.into(),
+        instance_id,
+        centroid: [0.0, 0.0, 1.0],
+        points: vec![[0.0, 0.0, 1.0]],
+        plane: [0.0, 0.0, -1.0, 1.0],
+        plane_inlier_ratio: 0.9,
+        plane_rmse: 0.001,
     }
 }
 
@@ -119,16 +134,7 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         &[K::MaskComparison, K::MaskComparison, K::MaskComparison],
     );
 
-    let geo = ObjectGeometry {
-        request_id: req(),
-        id: 3,
-        points: vec![[0.0, 0.0, 1.0]],
-        center: [0.0, 0.0, 1.0],
-        plane: Some(Plane {
-            normal: [0.0, 0.0, -1.0],
-            d: 1.0,
-        }),
-    };
+    let geo = geometry("cup", 3);
     push(
         geometry_items("scene", &[geo], &STYLE),
         &[K::PointCloud, K::Center, K::Plane, K::Plane],
@@ -136,7 +142,7 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
 
     push(
         pose_items("scene", &[pose(3, [0.0, 0.0, 1.0])], &STYLE),
-        &[K::Pose],
+        &[K::Pose, K::Pose],
     );
 
     let pc = PoseComparison {
@@ -339,6 +345,53 @@ fn kind_of_classifies_comparison_items_for_any_prompt_names() {
             kinds,
             vec![Some(ItemKind::MaskComparison); 3],
             "prompts {pa:?} {pb:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+#[test]
+fn kind_of_classifies_object_items_for_any_prompt_name() {
+    let tricky = [
+        "cup",
+        "",
+        "_",
+        "a/b",
+        "objects",
+        "objects/3",
+        "x/objects/7/pose",
+        "pose",
+        "normal",
+        "plane",
+        "center",
+        "points",
+        "unnamed_prompt",
+        "prompts",
+        "杯子",
+        "\\",
+    ];
+    for prompt in tricky {
+        let mut items = geometry_items("scene", &[geometry(prompt, 3)], &STYLE);
+        items.extend(pose_items(
+            "scene",
+            &[ObjectPose {
+                prompt_name: prompt.into(),
+                ..pose(3, [0.0, 0.0, 1.0])
+            }],
+            &STYLE,
+        ));
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Some(ItemKind::PointCloud),
+                Some(ItemKind::Center),
+                Some(ItemKind::Plane),
+                Some(ItemKind::Plane),
+                Some(ItemKind::Pose),
+                Some(ItemKind::Pose)
+            ],
+            "prompt {prompt:?}: paths {:?}",
             paths(&items)
         );
     }

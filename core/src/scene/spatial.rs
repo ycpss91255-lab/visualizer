@@ -1,10 +1,10 @@
 use super::{paths, LogItem, Primitive, Rgba};
 use crate::style::{
-    id_text, instance_color, metres_text, Style3D, AXIS_COLORS, AXIS_LABELS, POSE_OFFSET_COLOR,
-    TARGET_AXIS_COLORS,
+    fixed_text, metres_text, object_color, object_text, Style3D, AXIS_COLORS, AXIS_LABELS,
+    POSE_OFFSET_COLOR, TARGET_AXIS_COLORS,
 };
 use crate::vec3::{self, Vec3};
-use crate::{ObjectGeometry, ObjectPose, Plane, PoseComparison};
+use crate::{ObjectGeometry, ObjectPose, PoseComparison};
 
 pub fn geometry_items(root: &str, objects: &[ObjectGeometry], style: &Style3D) -> Vec<LogItem> {
     objects
@@ -14,8 +14,8 @@ pub fn geometry_items(root: &str, objects: &[ObjectGeometry], style: &Style3D) -
 }
 
 fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> Vec<LogItem> {
-    let base = paths::object(root, obj.id);
-    let color = instance_color(obj.id);
+    let base = paths::object(root, &obj.prompt_name, obj.instance_id);
+    let color = object_color(&obj.prompt_name, obj.instance_id);
     let mut items = Vec::with_capacity(4);
     let points: Vec<[f32; 3]> = obj
         .points
@@ -33,37 +33,31 @@ fn object_geometry_items(root: &str, obj: &ObjectGeometry, style: &Style3D) -> V
             },
         ));
     }
-    let Some(center) = vec3::to_finite_f32(obj.center) else {
+    let Some(center) = vec3::to_finite_f32(obj.centroid) else {
         return items;
     };
     items.push(LogItem::new(
         paths::child(&base, paths::CENTER),
         Primitive::Points3D {
             positions: vec![center],
-            labels: vec![id_text(obj.id)],
+            labels: vec![object_text(&obj.prompt_name, obj.instance_id)],
             colors: vec![color],
         },
     ));
-    if let Some(plane) = &obj.plane {
-        items.extend(plane_items(&base, plane, obj.center, color, style));
-    }
+    items.extend(plane_items(&base, obj, color, style));
     items
 }
 
-fn plane_items(
-    base: &str,
-    plane: &Plane,
-    center: Vec3,
-    color: Rgba,
-    style: &Style3D,
-) -> Vec<LogItem> {
-    let Some((n, len)) = vec3::normalize_with_norm(plane.normal) else {
+fn plane_items(base: &str, obj: &ObjectGeometry, color: Rgba, style: &Style3D) -> Vec<LogItem> {
+    let [nx, ny, nz, offset] = obj.plane;
+    let Some((n, len)) = vec3::normalize_with_norm([nx, ny, nz]) else {
         return vec![];
     };
-    if !plane.d.is_finite() {
+    if !offset.is_finite() {
         return vec![];
     }
-    let d = plane.d / len;
+    let center = obj.centroid;
+    let d = offset / len;
     let c = vec3::sub(center, vec3::scale(n, vec3::dot(n, center) + d));
     let (u, v) = plane_basis(n);
     let h = f64::from(style.plane_half_size);
@@ -85,20 +79,31 @@ fn plane_items(
             paths::child(base, paths::PLANE_OUTLINE),
             Primitive::LineStrips3D {
                 strips: vec![outline],
-                labels: vec![],
+                labels: vec![format!(
+                    "inliers {} rmse {}",
+                    fixed_text(obj.plane_inlier_ratio, 2),
+                    metres_text(obj.plane_rmse)
+                )],
                 colors: vec![color],
             },
         ),
         LogItem::new(
             paths::child(base, paths::PLANE_NORMAL),
-            Primitive::Arrows3D {
-                origins: vec![vec3::to_f32(c)],
-                vectors: vec![vec3::to_f32(vec3::scale(n, f64::from(style.axis_length)))],
-                labels: vec![],
-                colors: vec![color],
-            },
+            normal_arrow(vec3::to_f32(c), n, color, style),
         ),
     ]
+}
+
+fn normal_arrow(origin: [f32; 3], unit_normal: Vec3, color: Rgba, style: &Style3D) -> Primitive {
+    Primitive::Arrows3D {
+        origins: vec![origin],
+        vectors: vec![vec3::to_f32(vec3::scale(
+            unit_normal,
+            f64::from(style.axis_length),
+        ))],
+        labels: vec![],
+        colors: vec![color],
+    }
 }
 
 fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
@@ -117,14 +122,31 @@ fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
 pub fn pose_items(root: &str, poses: &[ObjectPose], style: &Style3D) -> Vec<LogItem> {
     poses
         .iter()
-        .filter_map(|pose| {
-            let primitive = pose_axes(pose, style, AXIS_COLORS)?;
-            Some(LogItem::new(
-                paths::child(&paths::object(root, pose.id), paths::POSE),
-                primitive,
-            ))
-        })
+        .flat_map(|pose| single_pose_items(root, pose, style))
         .collect()
+}
+
+fn single_pose_items(root: &str, pose: &ObjectPose, style: &Style3D) -> Vec<LogItem> {
+    let base = paths::object(root, &pose.prompt_name, pose.instance_id);
+    let mut items = Vec::with_capacity(2);
+    if let Some(primitive) = pose_axes(pose, style, AXIS_COLORS) {
+        items.push(LogItem::new(paths::child(&base, paths::POSE), primitive));
+    }
+    if let (Some(origin), Some(n)) = (
+        vec3::to_finite_f32(pose.position),
+        vec3::normalize(pose.normal),
+    ) {
+        items.push(LogItem::new(
+            paths::child(&base, paths::POSE_NORMAL),
+            normal_arrow(
+                origin,
+                n,
+                object_color(&pose.prompt_name, pose.instance_id),
+                style,
+            ),
+        ));
+    }
+    items
 }
 
 fn pose_axes(pose: &ObjectPose, style: &Style3D, colors: [Rgba; 3]) -> Option<Primitive> {

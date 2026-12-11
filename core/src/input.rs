@@ -158,28 +158,23 @@ pub struct Segmentation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Point2 {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CentroidDelta {
-    pub a: Point2,
-    pub b: Point2,
-    pub dx: f64,
-    pub dy: f64,
-    pub distance: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct MaskComparison {
     pub request_id: String,
-    pub a_id: u32,
-    pub b_id: u32,
-    pub centroid: Option<CentroidDelta>,
-    pub boundary_distance: Option<f64>,
-    pub non_overlap_pixels: Option<u64>,
+    pub prompt_name_a: String,
+    pub instance_id_a: u32,
+    pub prompt_name_b: String,
+    pub instance_id_b: u32,
+    pub centroid_a: [f64; 2],
+    pub centroid_b: [f64; 2],
+    pub centroid_dx: f64,
+    pub centroid_dy: f64,
+    pub centroid_distance: f64,
+    pub boundary_hausdorff: f64,
+    pub boundary_gap: f64,
+    pub non_overlap_pixels: i64,
+    pub overlap_pixels: i64,
+    pub a_pixels: i64,
+    pub b_pixels: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]

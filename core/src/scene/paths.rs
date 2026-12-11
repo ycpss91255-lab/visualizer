@@ -2,6 +2,7 @@ use crate::show::ItemKind;
 
 const PROMPTS: &str = "prompts";
 const UNNAMED_PROMPT: &str = "unnamed_prompt";
+const PROMPT_PREFIX: &str = "prompt-";
 const INSTANCES: &str = "instances";
 const COMPARISONS: &str = "comparisons";
 const OBJECTS: &str = "objects";
@@ -33,6 +34,14 @@ fn prompt_group(prompt_name: &str) -> String {
     }
 }
 
+fn prompt_part(prompt_name: &str) -> String {
+    if prompt_name.is_empty() {
+        UNNAMED_PROMPT.to_string()
+    } else {
+        escape_part(&format!("{PROMPT_PREFIX}{prompt_name}"))
+    }
+}
+
 fn escape_part(part: &str) -> String {
     match part.strip_suffix('\\') {
         Some(head) => format!(
@@ -43,8 +52,12 @@ fn escape_part(part: &str) -> String {
     }
 }
 
-pub fn comparison(root: &str, a_id: u32, b_id: u32) -> String {
-    format!("{root}/{COMPARISONS}/{a_id}-{b_id}")
+pub fn comparison(root: &str, prompt_a: &str, a_id: u32, prompt_b: &str, b_id: u32) -> String {
+    format!(
+        "{root}/{COMPARISONS}/{}/{a_id}/{}/{b_id}",
+        prompt_part(prompt_a),
+        prompt_part(prompt_b)
+    )
 }
 
 pub fn object(root: &str, id: u32) -> String {
@@ -60,9 +73,11 @@ pub fn child(base: &str, leaf: &str) -> String {
 }
 
 pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
-    let is_id = |s: &str| s.parse::<u32>().is_ok();
-    let is_pair = |s: &str| s.split_once('-').is_some_and(|(a, b)| is_id(a) && is_id(b));
-    let segments: Vec<&str> = path.split('/').collect();
+    let entity_path = rerun::EntityPath::from(path);
+    let segments: Vec<&str> = entity_path.iter().map(|p| p.unescaped_str()).collect();
+    if is_comparison(&segments) {
+        return Some(ItemKind::MaskComparison);
+    }
     for leaf_len in [0, 1, 2] {
         let Some(split) = segments.len().checked_sub(leaf_len + 2) else {
             continue;
@@ -73,7 +88,6 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
             (INSTANCES, "") if is_id(id) => ItemKind::Mask,
             (INSTANCES, MASK) if is_id(id) => ItemKind::Mask,
             (INSTANCES, BBOX) if is_id(id) => ItemKind::Box,
-            (COMPARISONS, CENTROIDS | LINK | SUMMARY) if is_pair(id) => ItemKind::MaskComparison,
             (OBJECTS, POINTS) if is_id(id) => ItemKind::PointCloud,
             (OBJECTS, CENTER) if is_id(id) => ItemKind::Center,
             (OBJECTS, PLANE_OUTLINE | PLANE_NORMAL) if is_id(id) => ItemKind::Plane,
@@ -86,4 +100,24 @@ pub(crate) fn kind_of_path(path: &str) -> Option<ItemKind> {
         return Some(kind);
     }
     None
+}
+
+fn is_comparison(segments: &[&str]) -> bool {
+    let [.., group, prompt_a, a, prompt_b, b, leaf] = segments else {
+        return false;
+    };
+    *group == COMPARISONS
+        && is_prompt_part(prompt_a)
+        && is_id(a)
+        && is_prompt_part(prompt_b)
+        && is_id(b)
+        && matches!(*leaf, CENTROIDS | LINK | SUMMARY)
+}
+
+fn is_prompt_part(s: &str) -> bool {
+    s == UNNAMED_PROMPT || s.starts_with(PROMPT_PREFIX)
+}
+
+fn is_id(s: &str) -> bool {
+    s.parse::<u32>().is_ok()
 }

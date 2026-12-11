@@ -124,21 +124,40 @@ fn base_path(prompt: &str) -> String {
     items[0].path.clone()
 }
 
+fn rerun_parts(path: &str) -> Vec<String> {
+    rerun::EntityPath::from(path)
+        .iter()
+        .map(|part| part.unescaped_str().to_string())
+        .collect()
+}
+
 #[test]
-fn prompt_name_is_escaped_outside_alnum_and_dash() {
+fn plain_and_non_ascii_prompt_names_appear_unchanged_in_the_path() {
+    for prompt in [
+        "cup",
+        "red_cup",
+        "Cup-2.v1",
+        "杯子",
+        "café",
+        "instances",
+        "7",
+    ] {
+        assert_eq!(
+            base_path(prompt),
+            format!("{ROOT}/prompts/{prompt}/instances/3"),
+            "prompt {prompt:?}"
+        );
+    }
+}
+
+#[test]
+fn special_characters_use_rerun_single_part_escaping() {
     let cases = [
-        ("cup", "cup"),
-        ("Cup-2", "Cup-2"),
-        ("red_cup", "red%5Fcup"),
-        ("a/b", "a%2Fb"),
-        ("50%", "50%25"),
-        ("red cup", "red%20cup"),
-        ("a.b", "a%2Eb"),
-        ("杯", "%E6%9D%AF"),
-        ("instances", "instances"),
-        ("7", "7"),
-        ("", "_"),
-        ("_", "%5F"),
+        ("a/b", r"a\/b"),
+        ("red cup", r"red\ cup"),
+        ("50%", r"50\%"),
+        ("a\\b", r"a\\b"),
+        ("x/instances/7/mask", r"x\/instances\/7\/mask"),
     ];
     for (prompt, escaped) in cases {
         assert_eq!(
@@ -150,48 +169,101 @@ fn prompt_name_is_escaped_outside_alnum_and_dash() {
 }
 
 #[test]
-fn escaping_uses_upper_case_hex() {
-    // '?' = 0x3F, '|' = 0x7C, '~' = 0x7E
+fn empty_prompt_name_goes_under_unnamed_prompt() {
+    let items = segmentation_items(ROOT, &seg("", vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
     assert_eq!(
-        base_path("?|~"),
-        format!("{ROOT}/prompts/%3F%7C%7E/instances/3")
+        paths(&items),
+        vec![
+            "camera/image/unnamed_prompt/instances/3",
+            "camera/image/unnamed_prompt/instances/3/mask",
+            "camera/image/unnamed_prompt/instances/3/bbox",
+        ]
     );
 }
 
 #[test]
-fn prompt_names_that_differ_never_share_a_path() {
-    // Pairs a naive scheme would merge: "" vs "_", "a/b" vs "a%2Fb", "a b" vs "a_b".
+fn underscore_and_unnamed_prompt_names_stay_under_prompts() {
+    assert_eq!(base_path("_"), format!("{ROOT}/prompts/_/instances/3"));
+    assert_eq!(
+        base_path("unnamed_prompt"),
+        format!("{ROOT}/prompts/unnamed_prompt/instances/3")
+    );
+    assert_ne!(
+        rerun::EntityPath::from(base_path("_").as_str()),
+        rerun::EntityPath::from(base_path("").as_str())
+    );
+}
+
+#[test]
+fn rerun_reads_the_prompt_back_as_exactly_one_part() {
+    let prompts = [
+        "cup",
+        "red_cup",
+        "杯子",
+        "a/b",
+        "x/instances/7/mask",
+        "red cup",
+        "50%",
+        "a\\b",
+        "\\",
+        "tab\there",
+        "😀",
+    ];
+    for prompt in prompts {
+        let items =
+            segmentation_items(ROOT, &seg(prompt, vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
+        for item in &items {
+            let parts = rerun_parts(&item.path);
+            assert_eq!(&parts[..3], ["camera", "image", "prompts"], "{}", item.path);
+            assert_eq!(parts[3], prompt, "{}", item.path);
+            assert_eq!(&parts[4..6], ["instances", "3"], "{}", item.path);
+        }
+        assert_eq!(rerun_parts(&items[0].path).len(), 6);
+        assert_eq!(rerun_parts(&items[1].path).len(), 7);
+        assert_eq!(rerun_parts(&items[2].path).len(), 7);
+    }
+}
+
+#[test]
+fn rerun_reads_the_empty_prompt_back_as_unnamed_prompt() {
+    assert_eq!(
+        rerun_parts(&base_path("")),
+        ["camera", "image", "unnamed_prompt", "instances", "3"]
+    );
+}
+
+#[test]
+fn prompt_names_that_differ_never_share_a_rerun_entity_path() {
     let prompts = [
         "",
         "_",
+        "__",
+        "\\_",
         "%5F",
+        "%",
         "a/b",
+        "a\\/b",
         "a%2Fb",
         "a b",
         "a_b",
         "a",
         "a/instances/3",
+        "\\",
+        "杯子",
+        "unnamed_prompt",
+        "prompts",
     ];
     let mut seen = BTreeSet::new();
     for p in prompts {
         let items = segmentation_items(ROOT, &seg(p, vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
         for item in &items {
             assert!(
-                seen.insert(item.path.clone()),
-                "path collision on {} (prompt {p:?})",
+                seen.insert(rerun::EntityPath::from(item.path.as_str())),
+                "entity path collision on {} (prompt {p:?})",
                 item.path
             );
         }
     }
-}
-
-#[test]
-fn prompt_name_containing_slash_adds_no_path_segment() {
-    let path = base_path("a/instances/3");
-    assert_eq!(
-        path.split('/').count(),
-        "camera/image/prompts/X/instances/3".split('/').count()
-    );
 }
 
 #[test]
@@ -385,6 +457,28 @@ fn same_prompt_and_id_get_same_colour_across_calls() {
         ),
     );
     assert_eq!(annotation(&other_call[3]).2, colour_of("cup", 3));
+}
+
+#[test]
+fn empty_prompt_name_label_has_no_leading_space() {
+    let items = segmentation_items(ROOT, &seg("", vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
+    assert_eq!(annotation(&items[0]).1, "#3 0.50");
+    assert_eq!(boxes(&items[2]).2, &["#3 0.50".to_string()]);
+}
+
+#[test]
+fn non_finite_confidence_annotation_label_is_question_mark() {
+    for confidence in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let items = segmentation_items(
+            ROOT,
+            &seg("cup", vec![instance(1, confidence, bbox(0, 0, 1, 1))]),
+        );
+        assert_eq!(
+            annotation(&items[0]).1,
+            "cup #1 ?",
+            "confidence {confidence}"
+        );
+    }
 }
 
 #[test]

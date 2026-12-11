@@ -247,7 +247,8 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         items.len()
     );
 
-    let centroids_path = EntityPath::from("camera/image/comparisons/cup/1-bowl/2/centroids");
+    let centroids_path =
+        EntityPath::from("camera/image/comparisons/prompt-cup/1/prompt-bowl/2/centroids");
     let chunk = chunks
         .iter()
         .find(|c| c.entity_path() == &centroids_path)
@@ -543,6 +544,75 @@ fn log_items_at_logs_at_the_item_paths() {
     let logged: BTreeSet<EntityPath> = data_chunks(&storage)
         .iter()
         .map(|c| c.entity_path().clone())
+        .collect();
+    assert_eq!(logged, expected);
+}
+
+#[test]
+fn prompt_names_are_read_back_from_rerun_as_one_part() {
+    let prompts = [
+        "red_cup",
+        "杯子",
+        "a/b",
+        "x/instances/7/mask",
+        "red cup",
+        "50%",
+        "",
+    ];
+    let mut items = Vec::new();
+    for prompt in prompts {
+        items.extend(segmentation_items(
+            ROOT,
+            &Segmentation {
+                request_id: "req-1".to_string(),
+                prompt_name: prompt.to_string(),
+                instances: vec![Instance {
+                    instance_id: 3,
+                    mask: Mask::from_mono8(1, 1, vec![255]).unwrap(),
+                    bbox: BBox {
+                        x: 0,
+                        y: 0,
+                        w: 1,
+                        h: 1,
+                    },
+                    confidence: 0.5,
+                }],
+            },
+        ));
+    }
+    let (rec, storage) = memory_recording();
+    log_items(&rec, &items).expect("log");
+    let logged: BTreeSet<Vec<String>> = data_chunks(&storage)
+        .iter()
+        .map(|chunk| {
+            chunk
+                .entity_path()
+                .iter()
+                .map(|part| part.unescaped_str().to_string())
+                .collect()
+        })
+        .collect();
+    let expected: BTreeSet<Vec<String>> = prompts
+        .iter()
+        .flat_map(|prompt| {
+            let group: &[&str] = if prompt.is_empty() {
+                &["unnamed_prompt"]
+            } else {
+                &["prompts", prompt]
+            };
+            let base: Vec<String> = ["camera", "image"]
+                .iter()
+                .chain(group)
+                .chain(&["instances", "3"])
+                .map(|s| s.to_string())
+                .collect();
+            let leaf = |name: &str| {
+                let mut path = base.clone();
+                path.push(name.to_string());
+                path
+            };
+            [base.clone(), leaf("mask"), leaf("bbox")]
+        })
         .collect();
     assert_eq!(logged, expected);
 }

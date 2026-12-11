@@ -37,8 +37,13 @@ pub fn normalize(a: Vec3) -> Option<Vec3> {
 
 /// `(unit vector, |a|)`, or `None` when `a` is zero or non-finite.
 pub fn normalize_with_norm(a: Vec3) -> Option<(Vec3, f64)> {
-    let n = norm(a);
-    is_usable_norm(n).then(|| (scale(a, 1.0 / n), n))
+    let m = a.iter().fold(0.0_f64, |m, c| m.max(c.abs()));
+    if !is_usable_norm(m) || a.iter().any(|c| !c.is_finite()) {
+        return None;
+    }
+    let scaled = scale(a, 1.0 / m);
+    let n = norm(scaled);
+    Some((scale(scaled, 1.0 / n), m * n))
 }
 
 /// A norm we can divide by: finite and nonzero.

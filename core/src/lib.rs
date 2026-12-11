@@ -11,5 +11,5 @@ mod vec3;
 
 pub use input::{
     BBox, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, PoseComparison, Segmentation,
+    ObjectPose, PixelFormat, PoseComparison, Segmentation,
 };

@@ -194,22 +194,17 @@ pub struct MaskComparison {
     pub b_pixels: i64,
 }
 
-/// Plane `normal · p + d = 0` (camera optical frame, metres).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Plane {
-    pub normal: [f64; 3],
-    pub d: f64,
-}
-
-/// Object point cloud, centre and optional fitted plane (camera optical frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometry {
     /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
+    pub centroid: [f64; 3],
     pub points: Vec<[f32; 3]>,
-    pub center: [f64; 3],
-    pub plane: Option<Plane>,
+    pub plane: [f64; 4],
+    pub plane_inlier_ratio: f64,
+    pub plane_rmse: f64,
 }
 
 /// Object pose: position (metres) and orientation quaternion `[x, y, z, w]`.
@@ -217,9 +212,11 @@ pub struct ObjectGeometry {
 pub struct ObjectPose {
     /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
+    pub normal: [f64; 3],
 }
 
 /// Target vs actual pose of one object; deltas are `actual − target` (metres, xyz only).

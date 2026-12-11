@@ -1,7 +1,7 @@
 //! `MaskComparison` → centroids, connecting line and a metrics summary (pixels, image coords).
 
 use super::{paths, LogItem, Primitive};
-use crate::style::{object_text, px_text, COMPARISON_A_COLOR, COMPARISON_B_COLOR};
+use crate::style::{object_color, object_text, px_text};
 use crate::MaskComparison;
 
 pub fn comparison_items(root: &str, comparisons: &[MaskComparison]) -> Vec<LogItem> {
@@ -29,7 +29,10 @@ fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
                     object_text(&cmp.prompt_name_a, cmp.instance_id_a),
                     object_text(&cmp.prompt_name_b, cmp.instance_id_b),
                 ],
-                colors: vec![COMPARISON_A_COLOR, COMPARISON_B_COLOR],
+                colors: vec![
+                    object_color(&cmp.prompt_name_a, cmp.instance_id_a),
+                    object_color(&cmp.prompt_name_b, cmp.instance_id_b),
+                ],
             },
         ));
         items.push(LogItem::new(

@@ -24,7 +24,7 @@ use visualizer_core::style::Style3D;
 use visualizer_core::timeline::RequestTimeline;
 use visualizer_core::{
     BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
-    PixelFormat, Plane, PoseComparison, Segmentation,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const IMAGE_ROOT: &str = "camera/image";
@@ -213,30 +213,34 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     let center = [0.05 * phase.sin(), 0.0, 1.0];
     let tilt: f64 = 0.3;
     let normal = [0.0, -tilt.cos(), -tilt.sin()];
-    let plane = Plane {
-        normal,
-        d: -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]),
-    };
+    let d = -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]);
     let geometry = ObjectGeometry {
         request_id: request_id.clone(),
-        id: 1,
+        prompt_name: "object".into(),
+        instance_id: 1,
+        centroid: center,
         points: plane_points(center, tilt),
-        center,
-        plane: Some(plane),
+        plane: [normal[0], normal[1], normal[2], d],
+        plane_inlier_ratio: 0.9,
+        plane_rmse: 0.002,
     };
 
     let yaw = 0.5 * phase.sin();
     let actual = ObjectPose {
         request_id: request_id.clone(),
-        id: 1,
+        prompt_name: "object".into(),
+        instance_id: 1,
         position: center,
         orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()],
+        normal,
     };
     let target = ObjectPose {
         request_id: request_id.clone(),
-        id: 1,
+        prompt_name: "object".into(),
+        instance_id: 1,
         position: [0.0, 0.02, 1.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
     };
     let d = [
         actual.position[0] - target.position[0],

@@ -19,12 +19,6 @@ pub const PALETTE: [Rgba; 10] = [
     [0, 128, 128, 255],
 ];
 
-/// Deterministic colour for an instance / object id: same id, same colour across frames and inputs.
-pub fn instance_color(id: u32) -> Rgba {
-    // Reduce in u32 first so the index never depends on usize width.
-    PALETTE[(id % PALETTE.len() as u32) as usize]
-}
-
 pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     let offset = prompt_name.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
@@ -32,11 +26,6 @@ pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     let len = PALETTE.len() as u32;
     PALETTE[((offset % len + id % len) % len) as usize]
 }
-
-/// Colour of mask A's centroid in a comparison.
-pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
-/// Colour of mask B's centroid in a comparison.
-pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
 
 /// Pose axis colours x, y, z.
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
@@ -57,14 +46,18 @@ pub fn id_text(id: u32) -> String {
 
 pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
     format!(
-        "{prompt_name} {} {}",
-        id_text(id),
+        "{} {}",
+        object_text(prompt_name, id),
         fixed_text(f64::from(confidence), 2)
     )
 }
 
 pub fn object_text(prompt_name: &str, id: u32) -> String {
-    format!("{prompt_name} {}", id_text(id))
+    if prompt_name.is_empty() {
+        id_text(id)
+    } else {
+        format!("{prompt_name} {}", id_text(id))
+    }
 }
 
 /// Pixel distance: `"{value:.1} px"`, `"? px"` when non-finite.

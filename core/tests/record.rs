@@ -1,10 +1,3 @@
-//! `.rrd` recording (API contract: "Cycle 11: .rrd recording" [暫定]).
-//!
-//! Files live under cargo's per-target scratch dir (`CARGO_TARGET_TMPDIR`, i.e. inside `target/`),
-//! one sub-directory per test, removed afterwards.
-//! Decoding uses rerun 0.45's own decoder: `re_log_encoding::DecoderApp::decode_eager` (its `decoder`
-//! feature is already enabled through rerun's `re_entity_db` dependency) and `re_log_encoding::RRD_FOURCC`.
-
 use std::collections::BTreeSet;
 use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
@@ -22,7 +15,6 @@ use visualizer_core::{BBox, ColorImage, Frame, Instance, Mask, PixelFormat, Segm
 const APP_ID: &str = "visualizer_core_record_test";
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A fresh scratch directory under the target dir, deleted on drop (also when the test panics).
 struct ScratchDir(PathBuf);
 
 impl ScratchDir {
@@ -97,7 +89,6 @@ fn items() -> Vec<LogItem> {
     items
 }
 
-/// Non-reserved entity paths found in an `.rrd` file.
 fn decoded_entity_paths(path: &Path) -> BTreeSet<EntityPath> {
     let file = std::fs::File::open(path).expect("open rrd");
     let decoder = DecoderApp::decode_eager(BufReader::new(file)).expect("valid rrd stream");
@@ -130,9 +121,9 @@ fn enabled_recording_writes_a_decodable_rrd_with_the_logged_entities() {
         },
     )
     .expect("start with recording");
-    let _grpc = connect_with_retry(cfg.grpc_port); // still serving while recording
+    let _grpc = connect_with_retry(cfg.grpc_port);
     log_items(server.recording(), &items).expect("log items");
-    drop(server); // flushes and closes the file
+    drop(server);
 
     let bytes =
         std::fs::read(&rrd).unwrap_or_else(|err| panic!("{} not written: {err}", rrd.display()));
@@ -202,8 +193,6 @@ fn missing_parent_directory_is_an_error_not_a_panic() {
     assert!(!missing.exists(), "the parent dir must not be created");
 }
 
-// --- Cycle 13: recording hardening [暫定] ---
-
 #[test]
 fn existing_file_is_an_error_and_left_untouched() {
     let dir = ScratchDir::new("existing");
@@ -229,7 +218,6 @@ fn existing_file_is_an_error_and_left_untouched() {
     );
 }
 
-/// Starting fails because `port` (web or gRPC) is taken: Err, and no .rrd file left behind.
 fn assert_start_failure_leaves_no_file(name: &str, take_web_port: bool) {
     let dir = ScratchDir::new(name);
     let rrd = dir.path().join("session.rrd");
@@ -292,7 +280,6 @@ fn flush_makes_every_logged_item_readable_without_dropping_the_server() {
     log_items(server.recording(), &items).expect("log items");
     server.flush().expect("flush");
 
-    // Server still alive: the file is read while it is open for writing.
     let bytes = std::fs::read(&rrd).expect("rrd exists after flush");
     assert!(bytes.starts_with(&RRD_FOURCC), "rrd magic missing");
     let expected: BTreeSet<EntityPath> = items

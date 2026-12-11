@@ -1,6 +1,3 @@
-//! Known-answer tests for `pose_comparison_items` (API contract: "Cycle 6: PoseComparison" [暫定]).
-//! Sign d = actual − target, metres. Floats compared with tolerance 1e-5.
-
 use visualizer_core::scene::{pose_comparison_items, LogItem, Primitive, Rgba};
 use visualizer_core::style::Style3D;
 use visualizer_core::{ObjectPose, PoseComparison};
@@ -15,8 +12,6 @@ const L: f32 = 0.2;
 const IDENTITY: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const H: f64 = std::f64::consts::FRAC_1_SQRT_2;
 const ROT_Z_90: [f64; 4] = [0.0, 0.0, H, H];
-
-// ---------- helpers ----------
 
 fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
@@ -45,10 +40,8 @@ fn assert_vec3_eq(actual: &[[f32; 3]], expected: &[[f32; 3]]) {
     }
 }
 
-/// Borrowed (origins, vectors, labels, colors) of an Arrows3D item.
 type ArrowsView<'a> = (&'a [[f32; 3]], &'a [[f32; 3]], &'a [String], &'a [Rgba]);
 
-/// (origins, vectors, labels, colors) of an Arrows3D item.
 fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     match &item.primitive {
         Primitive::Arrows3D {
@@ -66,10 +59,8 @@ fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     }
 }
 
-/// Borrowed (strips, labels, colors) of a LineStrips3D item.
 type StripsView<'a> = (&'a [Vec<[f32; 3]>], &'a [String], &'a [Rgba]);
 
-/// (strips, labels, colors) of a LineStrips3D item.
 fn strips3d(item: &LogItem) -> StripsView<'_> {
     match &item.primitive {
         Primitive::LineStrips3D {
@@ -99,7 +90,6 @@ fn pose(id: u32, position: [f64; 3], orientation: [f64; 4]) -> ObjectPose {
     }
 }
 
-/// target (0,0,1) identity; actual (0.03,-0.04,1) rotated 90° about z; dx .03, dy -.04, dz 0, distance .05.
 fn known(id: u32) -> PoseComparison {
     PoseComparison {
         request_id: "req-1".to_string(),
@@ -112,8 +102,6 @@ fn known(id: u32) -> PoseComparison {
         distance: 0.05,
     }
 }
-
-// ---------- tests ----------
 
 #[test]
 fn comparison_yields_target_actual_offset_summary_in_order() {
@@ -271,8 +259,6 @@ fn root_is_chosen_by_caller() {
 fn empty_slice_yields_empty_vec() {
     assert!(pose_comparison_items(ROOT, &[], &STYLE).is_empty());
 }
-
-// --- Cycle 8 robustness rules [暫定] ---
 
 #[test]
 fn non_finite_target_position_omits_target_axes_and_offset() {

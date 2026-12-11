@@ -1,14 +1,3 @@
-//! Demo: serve the Rerun web viewer and log synthetic vision outputs once per second (not unit-tested).
-//!
-//! Configuration comes only from the environment (no defaults in code; `just serve` sets them):
-//! `VIZ_BIND_IP`, `VIZ_PUBLIC_HOST`, `VIZ_WEB_PORT`, `VIZ_GRPC_PORT`, `VIZ_MEMORY_LIMIT`,
-//! `VIZ_TIMELINE` (sequence timeline on which each request's outputs share one time point),
-//! `VIZ_SHOW_<KIND>` = `0` | `1` for every `ShowConfig` field (`VIZ_SHOW_IMAGE`, `VIZ_SHOW_MASKS`,
-//! `VIZ_SHOW_BOXES`, `VIZ_SHOW_MASK_COMPARISONS`, `VIZ_SHOW_POINT_CLOUDS`, `VIZ_SHOW_CENTERS`,
-//! `VIZ_SHOW_PLANES`, `VIZ_SHOW_POSES`, `VIZ_SHOW_POSE_COMPARISONS`).
-//! Optional: `VIZ_RECORD_PATH` — when set and non-empty, everything is also recorded to this `.rrd`
-//! file (its directory must exist). Stop with Ctrl+C.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -31,12 +20,10 @@ const IMAGE_ROOT: &str = "camera/image";
 const SCENE_ROOT: &str = "scene";
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 240;
-// Demo-only display sizes (metres).
 const STYLE: Style3D = Style3D {
     plane_half_size: 0.15,
     axis_length: 0.1,
 };
-// Demo-only: how many request ids the timeline remembers.
 const TIMELINE_CAPACITY: usize = 64;
 
 fn env_var(name: &str) -> Result<String, String> {
@@ -50,7 +37,6 @@ fn env_port(name: &str) -> Result<u16, String> {
         .map_err(|_| format!("{name}={value:?} is not a valid port"))
 }
 
-/// `0` → false, `1` → true; anything else (or unset) is an error.
 fn env_flag(name: &str) -> Result<bool, String> {
     match env_var(name)?.as_str() {
         "0" => Ok(false),
@@ -106,7 +92,6 @@ fn main() -> ExitCode {
         }
     };
     let mut timeline = RequestTimeline::new(TIMELINE_CAPACITY).expect("demo capacity is > 0");
-    // Optional by design: unset or empty means "do not record".
     let record_path = std::env::var("VIZ_RECORD_PATH").unwrap_or_default();
     let record = RecordConfig {
         enabled: !record_path.is_empty(),
@@ -133,8 +118,6 @@ fn main() -> ExitCode {
             eprintln!("demo: {err}");
             return ExitCode::FAILURE;
         }
-        // Ctrl+C ends the process without running destructors, so flush every tick to keep the
-        // recording complete up to the last request.
         if let Err(err) = server.flush() {
             eprintln!("demo: {err}");
         }
@@ -143,9 +126,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// One request's worth of synthetic outputs; things move a little with `tick`.
 fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
-    let shift = (tick % 40) as u32; // 0..39 px
+    let shift = (tick % 40) as u32;
     let phase = tick as f64 * 0.2;
     let request_id = request_id.to_string();
 
@@ -209,7 +191,6 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
         b_pixels,
     };
 
-    // One object ~1 m in front of the camera, resting on a plane tilted about x.
     let center = [0.05 * phase.sin(), 0.0, 1.0];
     let tilt: f64 = 0.3;
     let normal = [0.0, -tilt.cos(), -tilt.sin()];
@@ -271,7 +252,6 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     items
 }
 
-/// RGB gradient: red along x, green along y, blue shifting with `shift`.
 fn gradient_image(shift: u32) -> ColorImage {
     let mut data = Vec::with_capacity((WIDTH * HEIGHT * 3) as usize);
     for y in 0..HEIGHT {
@@ -284,7 +264,6 @@ fn gradient_image(shift: u32) -> ColorImage {
     ColorImage::new(WIDTH, HEIGHT, PixelFormat::Rgb8, data).expect("demo image size is consistent")
 }
 
-/// Full-image mono8 mask with the bbox rectangle set to 255.
 fn rect_mask(b: &BBox) -> Mask {
     let mut data = vec![0u8; (WIDTH * HEIGHT) as usize];
     for y in b.y..(b.y + b.h).min(HEIGHT) {
@@ -302,7 +281,6 @@ fn centre(b: &BBox) -> [f64; 2] {
     ]
 }
 
-/// 11x11 grid of points on the tilted plane around `center` (tilt about the x axis).
 fn plane_points(center: [f64; 3], tilt: f64) -> Vec<[f32; 3]> {
     let mut points = Vec::with_capacity(121);
     for i in -5..=5 {

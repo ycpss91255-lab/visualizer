@@ -1,6 +1,3 @@
-//! Known-answer tests for `comparison_items` (API contract: "Cycles 14–17", Cycle 15:
-//! MaskComparison aligned to vision_interfaces v0.1.0; not computed = f64 NaN / negative i64).
-
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{comparison_items, LogItem, Primitive, Rgba};
@@ -10,8 +7,6 @@ use visualizer_core::MaskComparison;
 const ROOT: &str = "camera/image";
 const BASE: &str = "camera/image/comparisons/prompt-cup/1/prompt-bowl/2";
 
-/// A = "cup" #1 at (10, 20), B = "bowl" #2 at (13, 16): dx = 3, dy = −4, distance = 5 (B − A, y down).
-/// Areas consistent with the message: non_overlap = a + b − 2 × overlap = 30 + 26 − 14 = 42.
 fn full() -> MaskComparison {
     MaskComparison {
         request_id: "req-1".to_string(),
@@ -33,7 +28,6 @@ fn full() -> MaskComparison {
     }
 }
 
-/// Centroid measurement switched off (vision_interfaces: x, y NaN; dx, dy, distance NaN).
 fn without_centroid(c: MaskComparison) -> MaskComparison {
     MaskComparison {
         centroid_a: [f64::NAN, f64::NAN],
@@ -45,7 +39,6 @@ fn without_centroid(c: MaskComparison) -> MaskComparison {
     }
 }
 
-/// Boundary measurement switched off.
 fn without_boundary(c: MaskComparison) -> MaskComparison {
     MaskComparison {
         boundary_hausdorff: f64::NAN,
@@ -54,7 +47,6 @@ fn without_boundary(c: MaskComparison) -> MaskComparison {
     }
 }
 
-/// Overlap measurement switched off (or A, B of different size).
 fn without_overlap(c: MaskComparison) -> MaskComparison {
     MaskComparison {
         non_overlap_pixels: -1,
@@ -92,7 +84,6 @@ fn item<'a>(items: &'a [LogItem], path: &str) -> &'a LogItem {
         .unwrap_or_else(|| panic!("no item {path}: {:?}", paths(items)))
 }
 
-/// (positions, labels, colors) of a Points2D item.
 fn points(item: &LogItem) -> (&[[f32; 2]], &[String], &[Rgba]) {
     match &item.primitive {
         Primitive::Points2D {
@@ -104,7 +95,6 @@ fn points(item: &LogItem) -> (&[[f32; 2]], &[String], &[Rgba]) {
     }
 }
 
-/// (strips, labels) of a LineStrips2D item.
 fn strips(item: &LogItem) -> (&[Vec<[f32; 2]>], &[String]) {
     match &item.primitive {
         Primitive::LineStrips2D { strips, labels, .. } => (strips.as_slice(), labels.as_slice()),
@@ -119,7 +109,6 @@ fn text(item: &LogItem) -> &str {
     }
 }
 
-/// Summary text of the only comparison in `c`.
 fn summary_of(c: MaskComparison) -> String {
     let items = comparison_items(ROOT, &[c]);
     text(item(&items, &format!("{BASE}/summary"))).to_string()
@@ -128,8 +117,6 @@ fn summary_of(c: MaskComparison) -> String {
 const FULL_SUMMARY: &str =
     "dx: 3.0 px\ndy: -4.0 px\ndistance: 5.0 px\nhausdorff: 2.5 px\ngap: 1.0 px\n\
 non_overlap: 42\noverlap: 7\na_pixels: 30\nb_pixels: 26";
-
-// ---------- paths ----------
 
 fn rerun_parts(path: &str) -> Vec<String> {
     rerun::EntityPath::from(path)
@@ -325,8 +312,6 @@ fn empty_slice_yields_empty_vec() {
     assert!(comparison_items(ROOT, &[]).is_empty());
 }
 
-// ---------- centroids and link ----------
-
 #[test]
 fn centroids_are_two_exact_points_labelled_with_prompt_and_id() {
     let items = comparison_items(ROOT, &[full()]);
@@ -369,6 +354,24 @@ fn empty_prompt_centroid_label_has_no_leading_space() {
 }
 
 #[test]
+fn finite_centroids_with_non_finite_distance_keep_the_link_labelled_question_mark() {
+    for distance in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let c = MaskComparison {
+            centroid_distance: distance,
+            ..full()
+        };
+        let items = comparison_items(ROOT, &[c]);
+        let (s, labels) = strips(item(&items, &format!("{BASE}/link")));
+        assert_eq!(
+            s,
+            &[vec![[10.0, 20.0], [13.0, 16.0]]],
+            "distance {distance}"
+        );
+        assert_eq!(labels, &["? px".to_string()], "distance {distance}");
+    }
+}
+
+#[test]
 fn link_is_one_strip_from_a_to_b_labelled_with_distance() {
     let items = comparison_items(ROOT, &[full()]);
     let (s, labels) = strips(item(&items, &format!("{BASE}/link")));
@@ -383,7 +386,6 @@ fn any_non_finite_centroid_coordinate_omits_centroids_and_link() {
         ([10.0, f64::NAN], [13.0, 16.0]),
         ([10.0, 20.0], [f64::INFINITY, 16.0]),
         ([10.0, 20.0], [13.0, f64::NEG_INFINITY]),
-        // f64 -> f32 overflow counts as non-finite.
         ([10.0, 20.0], [13.0, 1e300]),
     ];
     for (a, b) in cases {
@@ -401,8 +403,6 @@ fn any_non_finite_centroid_coordinate_omits_centroids_and_link() {
         assert_eq!(text(&items[0]), FULL_SUMMARY, "metrics are still listed");
     }
 }
-
-// ---------- summary ----------
 
 #[test]
 fn summary_lists_all_computed_metrics_in_fixed_order() {
@@ -482,7 +482,6 @@ fn nothing_computed_yields_summary_saying_no_metrics() {
 
 #[test]
 fn infinite_metrics_are_computed_but_shown_as_question_mark() {
-    // ±inf is not the "not computed" marker (NaN), so the line stays, with "?".
     let c = MaskComparison {
         centroid_dx: f64::INFINITY,
         centroid_dy: f64::NEG_INFINITY,

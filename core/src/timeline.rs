@@ -1,11 +1,6 @@
-//! request_id → sequence index, so all outputs of one request share one time point (D14) [暫定].
-
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 
-/// Assigns each request id an index on a sequence timeline: first seen → next index (0, 1, 2, …),
-/// seen again → same index. Remembers at most `capacity` ids; the oldest (first in) is forgotten first,
-/// and a forgotten id that shows up again gets a new index (indices are never reused).
 #[derive(Debug, Clone)]
 pub struct RequestTimeline {
     capacity: usize,
@@ -15,7 +10,6 @@ pub struct RequestTimeline {
 }
 
 impl RequestTimeline {
-    /// `capacity` = how many request ids are remembered; must be > 0.
     pub fn new(capacity: usize) -> Result<Self, TimelineError> {
         if capacity == 0 {
             return Err(TimelineError::ZeroCapacity);
@@ -28,7 +22,6 @@ impl RequestTimeline {
         })
     }
 
-    /// Index for `request_id`; `None` for an empty id (no index consumed).
     pub fn index(&mut self, request_id: &str) -> Option<u64> {
         if request_id.is_empty() {
             return None;
@@ -47,7 +40,6 @@ impl RequestTimeline {
         Some(index)
     }
 
-    /// Drops the first-seen id still remembered (FIFO eviction).
     fn forget_oldest(&mut self) {
         if let Some(oldest) = self.order.pop_front() {
             self.indices.remove(&oldest);
@@ -55,10 +47,8 @@ impl RequestTimeline {
     }
 }
 
-/// Invalid `RequestTimeline` configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TimelineError {
-    /// Capacity must be at least 1.
     ZeroCapacity,
 }
 

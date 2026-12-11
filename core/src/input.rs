@@ -1,8 +1,5 @@
-//! Input types mirroring vision_interfaces#1 (the ROS outer layer converts into these).
-
 use std::fmt;
 
-/// `sensor_msgs/Image` encodings accepted for colour frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PixelFormat {
     Rgb8,
@@ -11,7 +8,6 @@ pub enum PixelFormat {
 }
 
 impl PixelFormat {
-    /// Bytes per pixel.
     fn channels(self) -> usize {
         match self {
             PixelFormat::Rgb8 | PixelFormat::Bgr8 => 3,
@@ -20,12 +16,9 @@ impl PixelFormat {
     }
 }
 
-/// Why an input buffer was rejected.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputError {
-    /// `data.len()` differs from `width * height * channels`.
     DataLength { expected: usize, actual: usize },
-    /// `width * height * channels` does not fit in `usize`.
     Overflow,
 }
 
@@ -43,7 +36,6 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
-/// Checks `actual == width * height * channels`, using checked arithmetic.
 fn check_data_len(
     width: u32,
     height: u32,
@@ -63,7 +55,6 @@ fn check_data_len(
     }
 }
 
-/// Validated, tightly packed (no row padding) colour or mono frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorImage {
     width: u32,
@@ -73,7 +64,6 @@ pub struct ColorImage {
 }
 
 impl ColorImage {
-    /// Fails unless `data.len() == width * height * channels(format)`.
     pub fn new(
         width: u32,
         height: u32,
@@ -106,7 +96,6 @@ impl ColorImage {
     }
 }
 
-/// Validated mono8 mask: 0 = background, nonzero = foreground.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mask {
     width: u32,
@@ -115,7 +104,6 @@ pub struct Mask {
 }
 
 impl Mask {
-    /// Fails unless `data.len() == width * height`.
     pub fn from_mono8(width: u32, height: u32, data: Vec<u8>) -> Result<Self, InputError> {
         check_data_len(width, height, 1, data.len())?;
         Ok(Self {
@@ -138,7 +126,6 @@ impl Mask {
     }
 }
 
-/// Axis-aligned box in pixels, origin top-left, x = column, y = row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BBox {
     pub x: u32,
@@ -147,7 +134,6 @@ pub struct BBox {
     pub h: u32,
 }
 
-/// One detected object of a `Segmentation`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
     pub instance_id: u32,
@@ -156,7 +142,6 @@ pub struct Instance {
     pub confidence: f32,
 }
 
-/// A camera frame (mirrors vision_interfaces `Frame`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub request_id: String,
@@ -165,7 +150,6 @@ pub struct Frame {
     pub color: ColorImage,
 }
 
-/// Segmentation output for one request (mirrors vision_interfaces `SegmentationResult`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segmentation {
     pub request_id: String,
@@ -175,7 +159,6 @@ pub struct Segmentation {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskComparison {
-    /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
     pub prompt_name_a: String,
     pub instance_id_a: u32,
@@ -194,17 +177,14 @@ pub struct MaskComparison {
     pub b_pixels: i64,
 }
 
-/// Plane `normal · p + d = 0` (camera optical frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plane {
     pub normal: [f64; 3],
     pub d: f64,
 }
 
-/// Object point cloud, centre and optional fitted plane (camera optical frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometry {
-    /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
     pub id: u32,
     pub points: Vec<[f32; 3]>,
@@ -212,20 +192,16 @@ pub struct ObjectGeometry {
     pub plane: Option<Plane>,
 }
 
-/// Object pose: position (metres) and orientation quaternion `[x, y, z, w]`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPose {
-    /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
     pub id: u32,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
 }
 
-/// Target vs actual pose of one object; deltas are `actual − target` (metres, xyz only).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparison {
-    /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
     pub id: u32,
     pub target: ObjectPose,

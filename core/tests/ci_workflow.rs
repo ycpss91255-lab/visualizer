@@ -1,7 +1,3 @@
-//! CI workflow contract (API contract: "Cycle 12: CI gate"): `.github/workflows/ci.yaml` must trigger on
-//! pull_request, merge_group and push to main, and have a job `gate` that runs `just test` and `just lint`
-//! with a timeout. Plain-text parsing with std only (no YAML dependency): block-style YAML, keys by indentation.
-
 use std::path::PathBuf;
 
 fn workflow_path() -> PathBuf {
@@ -14,15 +10,12 @@ fn workflow_text() -> String {
         .unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()))
 }
 
-// ---------- minimal indentation-based reader ----------
-
 #[derive(Debug, Clone)]
 struct Line {
     indent: usize,
     text: String,
 }
 
-/// Non-blank, non-comment lines with trailing ` #` comments removed.
 fn lines(src: &str) -> Vec<Line> {
     src.lines()
         .filter_map(|raw| {
@@ -46,7 +39,6 @@ fn unquote(s: &str) -> &str {
     s.trim().trim_matches('"').trim_matches('\'')
 }
 
-/// `key: value` -> (key, value); a list item `- x` is not a key.
 fn split_key(text: &str) -> Option<(&str, &str)> {
     if text.starts_with("- ") || text == "-" {
         return None;
@@ -55,7 +47,6 @@ fn split_key(text: &str) -> Option<(&str, &str)> {
     Some((unquote(key), value.trim()))
 }
 
-/// The lines nested under `lines[at]` (strictly deeper indentation).
 fn children(lines: &[Line], at: usize) -> &[Line] {
     let base = lines[at].indent;
     let end = lines[at + 1..]
@@ -65,7 +56,6 @@ fn children(lines: &[Line], at: usize) -> &[Line] {
     &lines[at + 1..end]
 }
 
-/// Direct keys of a block: (index in block, key, inline value).
 fn keys(block: &[Line]) -> Vec<(usize, String, String)> {
     let Some(min) = block.iter().map(|l| l.indent).min() else {
         return vec![];
@@ -78,7 +68,6 @@ fn keys(block: &[Line]) -> Vec<(usize, String, String)> {
         .collect()
 }
 
-/// (inline value, nested block) of `key` among the direct keys of `block`.
 fn get<'a>(block: &'a [Line], key: &str) -> Option<(String, &'a [Line])> {
     keys(block)
         .into_iter()
@@ -86,7 +75,6 @@ fn get<'a>(block: &'a [Line], key: &str) -> Option<(String, &'a [Line])> {
         .map(|(i, _, v)| (v, children(block, i)))
 }
 
-/// A YAML list given inline (`[a, b]`, `a`) or as `- a` items.
 fn list(value: &str, block: &[Line]) -> Vec<String> {
     let value = value.trim();
     if !value.is_empty() {
@@ -122,8 +110,6 @@ fn gate(src: &[Line]) -> &[Line] {
         .map(|(_, b)| b)
         .expect("jobs has a `gate` job")
 }
-
-// ---------- self-test of the reader (independent of the real file) ----------
 
 const SAMPLE: &str = r#"
 name: ci
@@ -168,8 +154,6 @@ fn reader_finds_keys_blocks_and_lists() {
         "build"
     );
 }
-
-// ---------- the real workflow ----------
 
 #[test]
 fn workflow_file_exists() {

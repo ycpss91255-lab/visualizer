@@ -1,11 +1,3 @@
-//! Tests for the Rerun web server (API contract: "Cycle 7: Rerun web server in Docker" [暫定]).
-//!
-//! rerun 0.45.0 facts these tests rely on (read from the crate sources):
-//! - `WebViewerServer` binds its port synchronously and returns `CreateServerFailed` when the port is taken;
-//! - `GrpcServerSink::new` binds in a background thread and only *logs* a bind failure, so a taken gRPC port
-//!   must be detected by `start` itself;
-//! - both shut down on drop.
-
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -27,7 +19,6 @@ fn config(public_host: &str, web_port: u16, grpc_port: u16) -> ServeConfig {
     }
 }
 
-/// A port that was free a moment ago (bind to 0, read it, drop the listener).
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .expect("bind 0")
@@ -36,7 +27,6 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// Two distinct free ports.
 fn two_free_ports() -> (u16, u16) {
     let a = TcpListener::bind("127.0.0.1:0").expect("bind 0");
     let b = TcpListener::bind("127.0.0.1:0").expect("bind 0");
@@ -46,7 +36,6 @@ fn two_free_ports() -> (u16, u16) {
     )
 }
 
-/// Connect, retrying until `WAIT` (servers may bind in a background thread).
 fn connect_with_retry(port: u16) -> TcpStream {
     let deadline = Instant::now() + WAIT;
     loop {
@@ -102,8 +91,6 @@ fn items() -> Vec<visualizer_core::scene::LogItem> {
     items
 }
 
-// ---------- URL known answers ----------
-
 #[test]
 fn grpc_url_uses_public_host_and_grpc_port() {
     assert_eq!(
@@ -148,8 +135,6 @@ fn bind_ip_does_not_leak_into_urls() {
     assert!(!grpc_url(&cfg).contains("0.0.0.0"));
     assert!(!viewer_url(&cfg).contains("0.0.0.0"));
 }
-
-// ---------- integration (127.0.0.1, free ports) ----------
 
 #[test]
 fn server_serves_viewer_html_accepts_grpc_and_logs_items() {

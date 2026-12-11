@@ -1,6 +1,3 @@
-//! Tests for `show::kind_of` / `show::filter_items` (API contract: "Cycle 10: what to show" [暫定]).
-//! Fixtures are the items the real `*_items` functions produce, so every emitted path is covered.
-
 use visualizer_core::scene::{
     comparison_items, frame_items, geometry_items, pose_comparison_items, pose_items,
     segmentation_items, LogItem, Primitive,
@@ -62,7 +59,6 @@ fn comparison(pa: &str, a: u32, pb: &str, b: u32) -> MaskComparison {
     }
 }
 
-/// Every item kind, produced by the real item functions, paired with the kind it must map to.
 fn fixture() -> Vec<(LogItem, ItemKind)> {
     use ItemKind as K;
     let mut out = Vec::new();
@@ -112,14 +108,12 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
             },
         ],
     };
-    // prompts/cup/instances/3 (AnnotationContext), .../3/mask, .../3/bbox, then the same for 4
     push(
         segmentation_items("camera/image", &seg),
         &[K::Mask, K::Mask, K::Box, K::Mask, K::Mask, K::Box],
     );
 
     let cmp = comparison("cup", 3, "bowl", 4);
-    // centroids, link, summary
     push(
         comparison_items("camera/image", &[cmp]),
         &[K::MaskComparison, K::MaskComparison, K::MaskComparison],
@@ -135,7 +129,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
             d: 1.0,
         }),
     };
-    // points, center, plane/outline, plane/normal
     push(
         geometry_items("scene", &[geo], &STYLE),
         &[K::PointCloud, K::Center, K::Plane, K::Plane],
@@ -156,7 +149,6 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         dz: 0.0,
         distance: 0.05,
     };
-    // target, actual, offset, summary
     push(
         pose_comparison_items("scene", &[pc], &STYLE),
         &[
@@ -230,8 +222,6 @@ fn paths(items: &[LogItem]) -> Vec<String> {
     items.iter().map(|i| i.path.clone()).collect()
 }
 
-// ---------- kind_of ----------
-
 #[test]
 fn kind_of_maps_every_emitted_item() {
     for (item, expected) in fixture() {
@@ -261,7 +251,6 @@ fn kind_of_unknown_path_is_none() {
     assert_eq!(kind_of(&other), None);
 }
 
-/// Cycle 14: prompt names that look like path segments must not confuse `kind_of`.
 #[test]
 fn kind_of_classifies_instance_items_for_any_prompt_name() {
     let tricky = [
@@ -323,7 +312,6 @@ fn kind_of_classifies_instance_items_for_any_prompt_name() {
     }
 }
 
-/// Cycle 15: comparison paths stay classifiable whatever the two prompt names look like.
 #[test]
 fn kind_of_classifies_comparison_items_for_any_prompt_names() {
     let tricky = [
@@ -355,8 +343,6 @@ fn kind_of_classifies_comparison_items_for_any_prompt_names() {
         );
     }
 }
-
-// ---------- filter_items ----------
 
 #[test]
 fn all_on_is_identity() {

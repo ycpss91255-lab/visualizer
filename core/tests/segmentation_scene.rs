@@ -1,6 +1,3 @@
-//! Known-answer tests for `segmentation_items` (API contract: "Entity paths and content",
-//! "Cycles 14–17": SegmentationResult / Instance aligned to vision_interfaces v0.1.0).
-
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{segmentation_items, LogItem, Primitive, Rgba};
@@ -13,7 +10,6 @@ fn bbox(x: u32, y: u32, w: u32, h: u32) -> BBox {
 }
 
 fn small_mask() -> Mask {
-    // 3x2, mixed zero / nonzero values (nonzero of any value is foreground).
     Mask::from_mono8(3, 2, vec![0, 1, 255, 0, 0, 7]).expect("valid mask")
 }
 
@@ -38,7 +34,6 @@ fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
 }
 
-/// Borrowed (mins, sizes, labels, colors) of a Boxes2D item.
 type BoxesView<'a> = (&'a [[f32; 2]], &'a [[f32; 2]], &'a [String], &'a [Rgba]);
 
 fn boxes(item: &LogItem) -> BoxesView<'_> {
@@ -58,7 +53,6 @@ fn boxes(item: &LogItem) -> BoxesView<'_> {
     }
 }
 
-/// (class_id, label, color) of an AnnotationContext item.
 fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     match &item.primitive {
         Primitive::AnnotationContext {
@@ -70,7 +64,6 @@ fn annotation(item: &LogItem) -> (u16, &str, Rgba) {
     }
 }
 
-/// Label of the single box of the only instance of a one-instance result.
 fn bbox_label_for(confidence: f32) -> String {
     let items = segmentation_items(
         ROOT,
@@ -82,7 +75,6 @@ fn bbox_label_for(confidence: f32) -> String {
     labels[0].clone()
 }
 
-/// Colour of the bbox of the only instance of a one-instance result.
 fn colour_of(prompt: &str, id: u32) -> Rgba {
     let items = segmentation_items(
         ROOT,
@@ -90,8 +82,6 @@ fn colour_of(prompt: &str, id: u32) -> Rgba {
     );
     boxes(&items[2]).3[0]
 }
-
-// ---------- paths ----------
 
 #[test]
 fn instance_yields_annotation_mask_and_bbox_under_its_prompt() {
@@ -118,7 +108,6 @@ fn instance_yields_annotation_mask_and_bbox_under_its_prompt() {
     assert!(matches!(items[2].primitive, Primitive::Boxes2D { .. }));
 }
 
-/// Path of the annotation item (= instance base path) for `prompt`, instance 3.
 fn base_path(prompt: &str) -> String {
     let items = segmentation_items(ROOT, &seg(prompt, vec![instance(3, 0.5, bbox(0, 0, 1, 1))]));
     items[0].path.clone()
@@ -268,7 +257,6 @@ fn prompt_names_that_differ_never_share_a_rerun_entity_path() {
 
 #[test]
 fn several_prompts_in_one_request_never_collide() {
-    // Same instance ids under two prompts of the same request.
     let cup = segmentation_items(
         ROOT,
         &seg(
@@ -337,8 +325,6 @@ fn empty_instances_yield_empty_vec() {
     assert!(segmentation_items(ROOT, &seg("cup", vec![])).is_empty());
 }
 
-// ---------- mask ----------
-
 #[test]
 fn segmentation_image_maps_nonzero_to_one_and_zero_to_zero() {
     let items = segmentation_items(ROOT, &seg("cup", vec![instance(3, 0.87, bbox(0, 0, 3, 2))]));
@@ -368,7 +354,6 @@ fn mono8_0_255_mask_maps_255_to_one() {
 
 #[test]
 fn all_zero_mask_with_all_zero_bbox_still_logs_the_mask_but_no_bbox() {
-    // vision_interfaces: an empty mask comes with bbox (0, 0, 0, 0).
     let mut inst = instance(3, 0.87, bbox(0, 0, 0, 0));
     inst.mask = Mask::from_mono8(3, 2, vec![0; 6]).expect("valid mask");
     let items = segmentation_items(ROOT, &seg("cup", vec![inst]));
@@ -402,8 +387,6 @@ fn zero_width_or_height_bbox_yields_no_bbox_item() {
         );
     }
 }
-
-// ---------- labels and colours ----------
 
 #[test]
 fn label_is_prompt_hash_id_and_confidence() {

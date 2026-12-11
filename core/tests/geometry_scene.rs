@@ -1,6 +1,3 @@
-//! Known-answer tests for `geometry_items` / `pose_items` (API contract: "Cycle 5" [暫定]).
-//! Camera optical frame, metres. Floats compared with tolerance 1e-5.
-
 use visualizer_core::scene::{geometry_items, pose_items, LogItem, Primitive, Rgba};
 use visualizer_core::style::{instance_color, Style3D};
 use visualizer_core::{ObjectGeometry, ObjectPose, Plane};
@@ -11,8 +8,6 @@ const STYLE: Style3D = Style3D {
     plane_half_size: 0.5,
     axis_length: 0.2,
 };
-
-// ---------- helpers ----------
 
 fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
@@ -41,7 +36,6 @@ fn assert_vec3_eq(actual: &[[f32; 3]], expected: &[[f32; 3]]) {
     }
 }
 
-/// (positions, labels, colors) of a Points3D item.
 fn points3d(item: &LogItem) -> (&[[f32; 3]], &[String], &[Rgba]) {
     match &item.primitive {
         Primitive::Points3D {
@@ -53,7 +47,6 @@ fn points3d(item: &LogItem) -> (&[[f32; 3]], &[String], &[Rgba]) {
     }
 }
 
-/// (strips, colors) of a LineStrips3D item.
 fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[Rgba]) {
     match &item.primitive {
         Primitive::LineStrips3D { strips, colors, .. } => (strips.as_slice(), colors.as_slice()),
@@ -61,10 +54,8 @@ fn strips3d(item: &LogItem) -> (&[Vec<[f32; 3]>], &[Rgba]) {
     }
 }
 
-/// Borrowed (origins, vectors, labels, colors) of an Arrows3D item.
 type ArrowsView<'a> = (&'a [[f32; 3]], &'a [[f32; 3]], &'a [String], &'a [Rgba]);
 
-/// (origins, vectors, labels, colors) of an Arrows3D item.
 fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     match &item.primitive {
         Primitive::Arrows3D {
@@ -114,8 +105,6 @@ fn normal_of(items: &[LogItem], id: u32) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
         arrows3d(item(items, &format!("{ROOT}/objects/{id}/plane/normal")));
     (origins.to_vec(), vectors.to_vec())
 }
-
-// ---------- geometry: paths, points, center ----------
 
 #[test]
 fn geometry_with_plane_yields_points_center_outline_normal_in_order() {
@@ -182,12 +171,8 @@ fn plane_none_yields_no_plane_items() {
     );
 }
 
-// ---------- geometry: plane ----------
-
 #[test]
 fn plane_z1_with_negative_normal_projects_center_and_builds_outline() {
-    // n = (0,0,-1), d = 1 -> plane z = 1. c' = (0.1, 0.2, 1.0).
-    // u = normalize(n × X) = (0,-1,0); v = n × u = (-1,0,0); h = 0.5.
     let items = geometry_items(
         ROOT,
         &[object(4, vec![], CENTER, plane([0.0, 0.0, -1.0], 1.0))],
@@ -210,7 +195,6 @@ fn plane_z1_with_negative_normal_projects_center_and_builds_outline() {
 
 #[test]
 fn plane_z1_with_positive_normal_projects_center_and_builds_outline() {
-    // n = (0,0,1), d = -1 -> plane z = 1. u = (0,1,0); v = (-1,0,0).
     let items = geometry_items(
         ROOT,
         &[object(4, vec![], CENTER, plane([0.0, 0.0, 1.0], -1.0))],
@@ -231,7 +215,6 @@ fn plane_z1_with_positive_normal_projects_center_and_builds_outline() {
 
 #[test]
 fn non_unit_normal_is_normalised_with_d_scaled() {
-    // n = (0,0,2), d = -2 is the same plane as (0,0,1), d = -1.
     let items = geometry_items(
         ROOT,
         &[object(4, vec![], CENTER, plane([0.0, 0.0, 2.0], -2.0))],
@@ -254,8 +237,6 @@ fn non_unit_normal_is_normalised_with_d_scaled() {
 
 #[test]
 fn normal_near_x_axis_uses_y_for_basis() {
-    // n = (1,0,0), d = -2 -> plane x = 2; |n·X| = 1 > 0.9 -> u = normalize(n × Y) = (0,0,1); v = n × u = (0,-1,0).
-    // c = (2.5, 0.1, 0.3) -> c' = (2.0, 0.1, 0.3).
     let items = geometry_items(
         ROOT,
         &[object(
@@ -347,8 +328,6 @@ fn geometry_root_is_chosen_by_caller_and_empty_slice_is_empty() {
     );
     assert!(geometry_items(ROOT, &[], &STYLE).is_empty());
 }
-
-// ---------- pose ----------
 
 const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];
@@ -442,8 +421,6 @@ fn pose_root_is_chosen_by_caller_and_empty_slice_is_empty() {
     assert!(pose_items(ROOT, &[], &STYLE).is_empty());
 }
 
-// --- Cycle 8 robustness rules [暫定] ---
-
 #[test]
 fn non_finite_points_are_dropped() {
     let pts = vec![
@@ -532,7 +509,6 @@ fn non_finite_pose_position_yields_no_item() {
 
 #[test]
 fn huge_quaternion_components_do_not_overflow() {
-    // (0,0,1e200,1e200) is a valid 90° rotation about z: squaring naively overflows to inf.
     let items = pose_items(ROOT, &[pose(5, [0.0, 0.0, 1e200, 1e200])], &STYLE);
     assert_vec3_eq(
         &pose_vectors(&items, 5),

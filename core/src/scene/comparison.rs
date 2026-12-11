@@ -1,5 +1,3 @@
-//! `MaskComparison` → centroids, connecting line and a metrics summary (pixels, image coords).
-
 use super::{paths, LogItem, Primitive};
 use crate::style::{object_color, object_text, px_text};
 use crate::MaskComparison;

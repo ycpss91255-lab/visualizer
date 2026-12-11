@@ -1,6 +1,3 @@
-//! Known-answer tests for `pose_comparison_items` (API contract: "Cycle 6: PoseComparison" [暫定]).
-//! Sign d = actual − target, metres. Floats compared with tolerance 1e-5.
-
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{pose_comparison_items, LogItem, Primitive, Rgba};
@@ -15,8 +12,6 @@ const STYLE: Style3D = Style3D {
 };
 const IDENTITY: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const BASE: &str = "scene/prompts/cup/pose_comparisons/7";
-
-// ---------- helpers ----------
 
 fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
@@ -54,10 +49,8 @@ fn points3d(item: &LogItem) -> (&[[f32; 3]], &[Rgba]) {
     }
 }
 
-/// Borrowed (strips, labels, colors) of a LineStrips3D item.
 type StripsView<'a> = (&'a [Vec<[f32; 3]>], &'a [String], &'a [Rgba]);
 
-/// (strips, labels, colors) of a LineStrips3D item.
 fn strips3d(item: &LogItem) -> StripsView<'_> {
     match &item.primitive {
         Primitive::LineStrips3D {

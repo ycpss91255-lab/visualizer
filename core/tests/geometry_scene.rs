@@ -1,6 +1,3 @@
-//! Known-answer tests for `geometry_items` / `pose_items` (API contract: "Cycle 5" [暫定]).
-//! Camera optical frame, metres. Floats compared with tolerance 1e-5.
-
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{geometry_items, pose_items, LogItem, Primitive, Rgba};
@@ -13,8 +10,6 @@ const STYLE: Style3D = Style3D {
     plane_half_size: 0.5,
     axis_length: 0.2,
 };
-
-// ---------- helpers ----------
 
 fn paths(items: &[LogItem]) -> Vec<&str> {
     items.iter().map(|i| i.path.as_str()).collect()
@@ -43,7 +38,6 @@ fn assert_vec3_eq(actual: &[[f32; 3]], expected: &[[f32; 3]]) {
     }
 }
 
-/// (positions, labels, colors) of a Points3D item.
 fn points3d(item: &LogItem) -> (&[[f32; 3]], &[String], &[Rgba]) {
     match &item.primitive {
         Primitive::Points3D {
@@ -68,10 +62,8 @@ fn strips3d(item: &LogItem) -> StripsView<'_> {
     }
 }
 
-/// Borrowed (origins, vectors, labels, colors) of an Arrows3D item.
 type ArrowsView<'a> = (&'a [[f32; 3]], &'a [[f32; 3]], &'a [String], &'a [Rgba]);
 
-/// (origins, vectors, labels, colors) of an Arrows3D item.
 fn arrows3d(item: &LogItem) -> ArrowsView<'_> {
     match &item.primitive {
         Primitive::Arrows3D {
@@ -321,8 +313,6 @@ fn non_finite_centroid_omits_center_and_plane_items() {
     }
 }
 
-// ---------- geometry: plane ----------
-
 #[test]
 fn plane_not_computed_yields_no_plane_items() {
     let items = geometry(&[ObjectGeometry {
@@ -474,8 +464,6 @@ fn outline_label_shows_question_mark_for_non_finite_values() {
         assert_eq!(outline_label(o), expected, "ratio {ratio} rmse {rmse}");
     }
 }
-
-// ---------- pose ----------
 
 const RED: Rgba = [255, 0, 0, 255];
 const GREEN: Rgba = [0, 255, 0, 255];

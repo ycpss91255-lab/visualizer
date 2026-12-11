@@ -1,25 +1,4 @@
 #!/usr/bin/env bats
-# The node visualizer, built and started (adapted from the template's
-# example-node spec, ros_node-rs README "從範本建立 node repo" step 5).
-#
-# Structure under test:
-#   - node `visualizer`: the bin target of the ros crate (ros/src/main.rs,
-#     Cargo package node_ros), runnable as `ros2 run node_ros visualizer`.
-#     ROS package node_ros (ros/package.xml, colcon-ros-cargo).
-#   - Ports: inputs only, named by meaning (PORTS in node_helper.bash):
-#     frame, segmentation, mask_comparisons, object_geometries,
-#     object_poses, pose_comparisons. No output port. Each input port has
-#     the topic name parameter topics.input.<port> (repo default
-#     ~/input/<port>) and qos.input.<port>.*; there is no topics.output.*
-#     and no qos.output.*. All of them are mandatory, with no default in
-#     code (doc/node-spec.md of the template).
-#   - config/visualizer.param.yaml, schema/visualizer.schema.json and
-#     launch/visualizer.launch.xml live at the repo root and are installed
-#     to share/node_ros/{config,schema,launch}/.
-#
-# The subscriptions themselves (message types, conversion to the core) come
-# with the ROS subscription layer; here the node is checked through its
-# parameters.
 
 setup_file() {
   load test_helper
@@ -36,8 +15,6 @@ setup() {
 teardown() {
   node_teardown
 }
-
-# --- build and install -------------------------------------------------------
 
 @test "colcon builds the repo: ROS package node_ros with executable visualizer" {
   require_build
@@ -99,8 +76,6 @@ sys.exit("no package node_ros")
   [ "$(readlink "${link}")" = "../../../config/visualizer.param.yaml" ]
 }
 
-# --- running node ------------------------------------------------------------
-
 @test "ros2 launch (namespace /t): /t/visualizer has topics.input.<port> = ~/input/<port> for every port" {
   start_launch
   local port got
@@ -136,7 +111,6 @@ sys.exit("no package node_ros")
   require_build
   local params names
   params="$(repo_params)"
-  # Every parameter the repo file sets (dotted names); the log must name one.
   names="$(python3 -c '
 import sys, yaml
 def walk(d, pre):
@@ -166,10 +140,6 @@ for n in walk(yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"], ""):
     grep -qF "topics.input.${port}" <<<"${output}" || { echo "log does not name topics.input.${port}"; return 1; }
   done
 }
-
-# --- repo param file vs schema (gate) -----------------------------------------
-# In this suite, not test/bats/repo: param_schema.sh needs PyYAML and
-# jsonschema, which the devel-test image has and the test-tools image lacks.
 
 @test "repo root has config/visualizer.param.yaml and schema/visualizer.schema.json" {
   [ -f "${RS_SRC}/config/visualizer.param.yaml" ] || { echo "missing config/visualizer.param.yaml"; false; }

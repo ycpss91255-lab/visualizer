@@ -1,31 +1,11 @@
-# Shared helpers for the specs that run the node visualizer (06_node,
-# 07_param_layers_qos, 10_ready). Load after test_helper.
-#
-# The repo is colcon-built once per container run from its own writable
-# copy (${RS_WS}/node_src). That copy also gets files planted under config/
-# that are not top-level *.param.yaml (a base component directory
-# config/shell/ and a stray top-level file): only the top-level
-# *.param.yaml files may end up in share/node_ros/config/ (07 checks this).
-#
-# Each node test runs on its own ROS_DOMAIN_ID (localhost only), under a
-# timeout; node_teardown stops the node (and the launch process).
-#
-# visualizer only subscribes: its ports are inputs, named by meaning
-# (frame, segmentation, ...), with no output port. A port name is unique
-# across inputs and outputs (scheduler rule G8).
-
 NODE_NAME=visualizer
 NODE=/t/${NODE_NAME}
-# The input ports, in contract order. visualizer has no output port.
 PORTS=(frame segmentation mask_comparisons object_geometries object_poses pose_comparisons)
 NODE_WS="${RS_WS}/node_ws"
 NODE_SRC="${RS_WS}/node_src"
 
-# Files planted in the build copy, relative to its root (see above).
 RS_PLANTED_CONFIG=(config/shell/x config/shell/extra.param.yaml config/notes.txt)
 
-# Call from setup(): sources the install, sets the per-test node state.
-# <domain base>: ROS_DOMAIN_ID = base + test number (one base per file).
 node_setup() {
   if [[ -f "${NODE_WS}/install/setup.bash" ]]; then
     # shellcheck disable=SC1091
@@ -38,13 +18,10 @@ node_setup() {
   export ROS_LOCALHOST_ONLY=1
 }
 
-# Call from teardown().
 node_teardown() {
   local pid
   for pid in "${PUB_PID}" "${NODE_PID}"; do
     [[ -n "${pid}" ]] || continue
-    # GNU timeout leads its own process group: signal the whole group so
-    # `ros2 launch` and the node it started both go.
     kill -INT -- "-${pid}" 2>/dev/null || kill -INT "${pid}" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       kill -0 "${pid}" 2>/dev/null || break
@@ -53,12 +30,9 @@ node_teardown() {
     kill -KILL -- "-${pid}" 2>/dev/null || kill -KILL "${pid}" 2>/dev/null || true
   done
   wait 2>/dev/null || true
-  # `ros2 topic pub` has no --no-daemon and starts a ros2 daemon: stop it.
   ros2 daemon stop >/dev/null 2>&1 || true
 }
 
-# colcon build the build copy once per container run (node_ros and what it
-# depends on); records exit status and log.
 rs_node_build_once() {
   local ws="${NODE_WS}"
   if [[ ! -f "${ws}/build.status" ]]; then
@@ -84,7 +58,6 @@ rs_node_build_once() {
   fi
 }
 
-# Fail the test (with the build log) unless colcon built node_ros.
 require_build() {
   if [[ "$(cat "${NODE_WS}/build.status")" != "0" ]]; then
     echo "colcon build of node_ros failed:"
@@ -94,12 +67,10 @@ require_build() {
   [[ -f "${NODE_WS}/install/setup.bash" ]] || { echo "no install/setup.bash"; return 1; }
 }
 
-# share/node_ros of the colcon install.
 share_dir() {
   ros2 pkg prefix --share node_ros 2>/dev/null
 }
 
-# Installed repo param file (fails if missing).
 repo_params() {
   local f
   f="$(share_dir)/config/${NODE_NAME}.param.yaml"
@@ -107,7 +78,6 @@ repo_params() {
   echo "${f}"
 }
 
-# param_get <file> <dotted.name>: the value under /** ros__parameters.
 param_get() {
   python3 -c '
 import sys, yaml
@@ -118,10 +88,6 @@ print(v)
 ' "$1" "$2"
 }
 
-# param_edit <in> <out> <dotted.name> [<yaml value>]: copy a param file with
-# one parameter set to the value, or removed when no value is given. On
-# removal, parent maps left empty are removed too (rcl's YAML parser rejects
-# an empty map).
 param_edit() {
   python3 -c '
 import sys, yaml
@@ -143,16 +109,11 @@ yaml.safe_dump(d, open(sys.argv[2], "w"))
 ' "$@"
 }
 
-# start_node <cmd...>: run cmd under timeout (its own process group), in
-# the background.
 start_node() {
   timeout --signal=INT --kill-after=5 120 "$@" >"${NODE_LOG}" 2>&1 3>&- &
   NODE_PID=$!
 }
 
-# start_launch [<name>:=<value>...]: `ros2 launch` the installed
-# ${NODE_NAME}.launch.xml pushed into namespace /t, via a wrapper launch file
-# that passes the given launch arguments to the include.
 start_launch() {
   require_build || return 1
   local wrapper="${BATS_TEST_TMPDIR}/wrap.launch.xml" a args=""
@@ -171,7 +132,6 @@ XML
   start_node ros2 launch "${wrapper}"
 }
 
-# start_run <ros args...>: `ros2 run node_ros visualizer` in namespace /t.
 start_run() {
   require_build || return 1
   start_node ros2 run node_ros "${NODE_NAME}" --ros-args -r __ns:=/t "$@"
@@ -182,8 +142,6 @@ dump_node_log() {
   cat "${NODE_LOG}"
 }
 
-# run_node <ros args...>: `ros2 run node_ros visualizer` in namespace /t in
-# the foreground, under a timeout (bats `run`); for nodes expected to exit.
 run_node() {
   require_build || return 1
   run timeout --signal=INT --kill-after=5 30 ros2 run node_ros "${NODE_NAME}" --ros-args -r __ns:=/t "$@"
@@ -191,17 +149,12 @@ run_node() {
   echo "${output}"
 }
 
-# exited_by_itself: after run_node, the node exited non-zero on its own
-# (not killed by the timeout).
 exited_by_itself() {
   [ "${status}" -ne 0 ] || { echo "node exited 0"; return 1; }
   [ "${status}" -ne 124 ] && [ "${status}" -ne 137 ] ||
     { echo "node did not exit by itself (timeout: exit ${status})"; return 1; }
 }
 
-# node_param <dotted.name>: poll `ros2 param get` on the running node until
-# it answers (~30 s); prints the value as ros2 shows it after the type, e.g.
-# "String value is: ~/input/frame" -> "~/input/frame".
 node_param() {
   local name="$1" out=""
   for _ in $(seq 1 15); do
@@ -219,8 +172,6 @@ node_param() {
   return 1
 }
 
-# node_param_names: every parameter name of the running node, one per line
-# (~30 s to come up).
 node_param_names() {
   local out=""
   for _ in $(seq 1 15); do

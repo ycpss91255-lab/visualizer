@@ -1,18 +1,4 @@
 #!/usr/bin/env bats
-# The template's CI, renamed for visualizer (ros_node-rs README
-# "從範本建立 node repo" step 2), replacing the interim CI:
-#   - .github/workflows/main.yaml: every build-worker call has
-#     image_name visualizer, every release-worker call archive_name_prefix
-#     visualizer.
-#   - no publish-worker call: the shared rust-base image is published by
-#     ros_node-rs only.
-#   - the interim CI (.github/workflows/ci.yaml) and its image
-#     (docker/dev.Dockerfile) are gone; `gate` stays the one required check
-#     (exactly one job named gate across the workflows).
-#   - every build arg setup.toml sets to a value other than the
-#     Dockerfile's ARG default (e.g. RUST_VERSION) reaches the build-worker
-#     with the same value: CI builds the image `just build` builds
-#     (BASE_IMAGE itself: build_args.bats).
 
 setup() {
   load test_helper
@@ -21,7 +7,6 @@ setup() {
 
 WORKER_SEL='.jobs | to_entries | map(select((.value.uses // "") | test("^ycpss91255-lab/base/\\.github/workflows/WORKER\\.ya?ml@")))'
 
-# worker_jobs <file> <worker>: job ids that call base's <worker> workflow.
 worker_jobs() {
   yq "${WORKER_SEL//WORKER/$2} | .[].key" "$1"
 }
@@ -86,8 +71,6 @@ worker_jobs() {
   [ "${n}" -eq 1 ]
 }
 
-# arg_default <key>: the default of the Dockerfile's first `ARG <key>=...`
-# (quotes removed); empty when there is none.
 arg_default() {
   sed -n -E "s/^ARG $1=\"?([^\"]*)\"?\$/\1/p" "${RS_SRC}/Dockerfile" | head -n 1
 }

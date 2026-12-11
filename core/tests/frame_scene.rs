@@ -1,5 +1,3 @@
-//! Known-answer tests for `frame_items` (API contract: "Primitives", "Entity paths and content").
-
 use visualizer_core::scene::{frame_items, ColorModel, LogItem, Primitive};
 use visualizer_core::{ColorImage, Frame, PixelFormat};
 
@@ -8,7 +6,7 @@ fn frame(format: PixelFormat, width: u32, height: u32, data: Vec<u8>) -> Frame {
         request_id: "req-1".to_string(),
         stamp_ns: 1_700_000_000_000_000_000,
         frame_id: "camera_color_optical_frame".to_string(),
-        image: ColorImage::new(width, height, format, data).expect("valid test image"),
+        color: ColorImage::new(width, height, format, data).expect("valid test image"),
     }
 }
 
@@ -51,7 +49,7 @@ fn rgb8_frame_becomes_one_rgb_image_at_root_with_identical_bytes() {
 
 #[test]
 fn bgr8_frame_becomes_bgr_image_without_channel_swap() {
-    let data = vec![1, 2, 3, 4, 5, 6, 7, 8, 9]; // 3x1 BGR
+    let data = vec![1, 2, 3, 4, 5, 6, 7, 8, 9];
     let items = frame_items("cam", &frame(PixelFormat::Bgr8, 3, 1, data.clone()));
     let (path, w, h, model, bytes) = single_image(&items);
     assert_eq!(path, "cam");

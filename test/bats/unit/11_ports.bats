@@ -1,14 +1,4 @@
 #!/usr/bin/env bats
-# Port names of visualizer (scheduler module contract, rule G8): within one
-# module a port name is unique across inputs and outputs together.
-# visualizer has input ports only, named by meaning (PORTS in
-# node_helper.bash); the template's example port `data` (both an input and
-# an output there) is gone.
-#
-# The port names are the keys under topics.input / topics.output and
-# qos.input / qos.output of the repo param file. The YAML is read with a
-# loader that rejects duplicate keys (plain PyYAML keeps the last one
-# silently). module.toml gets the same check when it is added.
 
 setup() {
   load test_helper
@@ -16,10 +6,6 @@ setup() {
   REPO_CONFIG="${RS_SRC}/config/visualizer.param.yaml"
 }
 
-# check_ports <param file>: exit 0 when the port names are unique across
-# inputs and outputs, identifiers ([a-z][a-z0-9_]*), the same set in
-# topics.* and qos.*, and no mapping has a duplicate key; else exit 1
-# naming the problem. Prints "input: ..." / "output: ...".
 check_ports() {
   python3 -c '
 import re, sys, yaml
@@ -83,8 +69,6 @@ if bad:
   [ -z "$(sed -n 's/^topics output: *//p' <<<"${output}")" ] || { echo "has output ports"; false; }
   [ -z "$(sed -n 's/^qos output: *//p' <<<"${output}")" ] || { echo "has qos.output"; false; }
 }
-
-# The checker itself must catch the cases it is for.
 
 @test "check_ports rejects a name that is both an input and an output" {
   local f="${BATS_TEST_TMPDIR}/both.param.yaml"

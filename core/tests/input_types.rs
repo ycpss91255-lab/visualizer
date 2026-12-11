@@ -1,5 +1,3 @@
-//! Known-answer tests for the input types (API contract: "Input types").
-
 use visualizer_core::{ColorImage, InputError, Mask, PixelFormat};
 
 #[test]
@@ -68,7 +66,6 @@ fn color_image_zero_by_zero_is_valid() {
 
 #[test]
 fn color_image_huge_dimensions_overflow_instead_of_panicking() {
-    // u32::MAX * u32::MAX * 3 does not fit in a 64-bit usize: checked arithmetic -> Overflow.
     let err = ColorImage::new(u32::MAX, u32::MAX, PixelFormat::Rgb8, vec![]).unwrap_err();
     assert_eq!(err, InputError::Overflow);
 }
@@ -79,6 +76,13 @@ fn mask_from_mono8_accepts_exact_length() {
     let mask = Mask::from_mono8(3, 2, data.clone()).expect("valid mask");
     assert_eq!(mask.width(), 3);
     assert_eq!(mask.height(), 2);
+    assert_eq!(mask.data(), &data[..]);
+}
+
+#[test]
+fn mask_from_mono8_keeps_0_and_255_unchanged() {
+    let data = vec![0, 255, 255, 0];
+    let mask = Mask::from_mono8(2, 2, data.clone()).expect("valid mask");
     assert_eq!(mask.data(), &data[..]);
 }
 

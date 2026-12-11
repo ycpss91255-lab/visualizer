@@ -207,6 +207,167 @@ ROS 2 外層是 ROS 套件 `node_ros`（`ros/`，來自範本 ros_node-rs）裡�
 
 `request_id` 時間對齊、顯示開關、`.rrd` 錄製在核心已完成（見上方各節）；要接到 ROS 參數（param.yaml）則要等範本。
 
+## 程式說明（依模組）
+
+程式碼不留註解；原本寫在 doc comment 的說明整理在這裡，修改的理由寫在 commit 訊息。
+
+### `lib.rs`
+
+visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，D9）轉成 Rerun 顯示物件。`input` 與 `vec3` 不公開，輸入型別由 crate 根目錄重新匯出。
+
+### `input`：輸入型別
+
+對應 vision_interfaces#1，ROS 外層負責把訊息轉成這些型別。
+
+- `PixelFormat`：彩色影像接受的 `sensor_msgs/Image` encoding（`Rgb8`、`Bgr8`、`Mono8`），各有固定的每像素位元組數。
+- `InputError`：輸入 buffer 被拒的原因。`DataLength`：`data.len()` 不等於 `width * height * channels`；`Overflow`：`width * height * channels` 超出 `usize`。長度檢查一律用 checked arithmetic。
+- `ColorImage::new`：驗證過、緊密排列（沒有 row padding）的彩色或單色影像；`data.len() == width * height * channels(format)` 才成功。
+- `Mask::from_mono8`：驗證過的 mono8 mask，0 = 背景、非 0 = 前景；`data.len() == width * height` 才成功。
+- `BBox`：軸對齊的框，單位像素，原點左上，x = 欄、y = 列。
+- `Instance`：`Segmentation` 中的一個物件，欄位為 `instance_id`、`mask`、`bbox`、`confidence`（對應 vision_interfaces v0.1.0）。`instance_id` 與所屬 `Segmentation` 的 `prompt_name` 一起決定 entity path、標籤與顏色；`mask` 必填，是 mono8，值為 0／255。
+- `Frame`：一張相機影像（對應 vision_interfaces `Frame`），影像在 `color` 欄位。
+- `Segmentation`：一個 prompt 在一次請求中的分割結果（對應 vision_interfaces `SegmentationResult`），`prompt_name` 可為空。同一次請求的不同 prompt 可以有相同的 `instance_id`。
+- `Point2`：像素座標（影像座標，y 向下）。
+- `CentroidDelta`：mask A、B 的質心與位移，正負號 = B − A。
+- `MaskComparison`：兩個 instance 的 mask 比對（對應 `mask_compare_core::Comparison`），`None` 表示該指標沒有選用或沒有提供。
+- `Plane`：平面 `normal · p + d = 0`（相機光學座標系，公尺）。
+- `ObjectGeometry`：物件點雲、中心與選用的擬合平面（相機光學座標系，公尺）。
+- `ObjectPose`：物件姿態，位置（公尺）與四元數 `[x, y, z, w]`。
+- `PoseComparison`：一個物件的目標與實際姿態；差值是 `actual − target`（公尺，只算 xyz）。
+- 每個輸出型別的 `request_id` 是它所屬的請求，同一次請求的所有輸出 id 相同。
+
+### `scene`：Scene 層
+
+純函式，把輸入轉成 `LogItem`（entity path + primitive）。每個 `Primitive` 一對一對應同名的 Rerun archetype，由 `rerun_log` 負責對映。子模組依輸入分：`image`（Frame、SegmentationResult）、`comparison`（MaskComparison）、`spatial`（ObjectGeometry、ObjectPose、PoseComparison）；entity path 佈局 [暫定] 在 `paths`。
+
+- `Rgba`：顏色 `[r, g, b, a]`。
+- `LogItem`：要記錄什麼（`primitive`）與記錄在哪裡（`path`，Rerun entity path）。
+- `ColorModel`：`Image` primitive 的通道排列（Rerun `ColorModel`），`L` 是單通道亮度。
+- `Primitive` 各變體：
+  - `Image`：影像位元組原樣傳遞。
+  - `SegmentationImage`：0 = 背景、1 = 這個 instance。
+  - `AnnotationContext`：替下層的 `SegmentationImage` 上色、加標籤。
+  - `Boxes2D`：每個框一筆，像素座標，原點左上。
+  - `Points2D`、`LineStrips2D`：每個點／每條線一筆，像素座標。
+  - `TextDocument`：純文字。
+  - `Points3D`、`LineStrips3D`：每個點／每條線一筆，公尺，相機光學座標系。
+  - `Arrows3D`：每個箭頭一筆（`origins[i]` + `vectors[i]`），公尺。
+  - `labels`／`colors`：每個元素一筆，或只給一筆套用到全部元素，或為空表示用 Rerun 預設值。
+
+#### `scene::image`：2D 影像
+
+- `frame_items`：在 `root` 送出一個 `Image`。
+- `segmentation_items`：依輸入順序，每個 instance 一定送 annotation context 與 mask，再送 bbox（只在面積非 0 時；空 mask 的 bbox 全為 0，沒有東西可畫）。標籤用 `style::label_text`，顏色用 `style::object_color`，兩者都以 `(prompt_name, instance_id)` 決定。
+- instance 的像素在它自己的 `SegmentationImage` 裡是 class 1（0 = 背景）。
+- bbox 座標用 `u32 as f32`，只在 2^24 以內是精確值。
+
+#### `scene::comparison`：mask 比對
+
+- `comparison_items`：依輸入順序，每組比對先送質心與連線（只在 `centroid` 存在且兩點都是有限值時），再送 summary（只在至少提供一個指標時）。
+- 像素位置轉成 f32；非有限（含 f64 → f32 溢位）視為沒有該點。
+- summary 每個提供的指標一行，順序固定，`None` 的指標省略。
+
+#### `scene::spatial`：3D 輸入
+
+相機光學座標系，公尺。
+
+- `geometry_items`：依輸入順序，每個物件送點雲（有點時）、中心、平面外框與法向量（平面有效時）。中心非有限 → 不送中心也不送平面，因為平面外框是以中心定位。
+- 平面外框：把中心投影到平面上，畫一個正方形外框，加上法向量箭頭。平面退化（法向量為 0／非有限，或 `d` 非有限）→ 不送。外框四角為 `c + h·(su·u + sv·v)`。
+- 平面內的正交基底 `(u, v)`：對單位法向量 `n`，`u = normalize(n × X̂)`；當 `n` 與 X̂ 夾角在約 25° 以內（`|n·X̂| > 0.9`）改用 `n × Ŷ`，所以外積不會退化（單位 `n` 時 `|n × helper| ≥ sqrt(1 − 0.9²) > 0`，正規化不會失敗）。
+- `pose_items`：依輸入順序，每個姿態把 x／y／z 三軸送成一個 `Arrows3D`，長度 `style.axis_length`；四元數為 0／非有限或位置非有限 → 略過。
+- `pose_comparison_items`：依輸入順序，每組比對送目標軸、實際軸（姿態無效者各自省略）、offset 線（任一位置非有限時省略）、summary。
+
+#### `scene::paths`：entity path 佈局 [暫定]
+
+scene 層送出的每個 path 都在這裡組出，`kind_of_path` 也在這裡把它解析回來，所以佈局只需改一處。`root` 一律由呼叫端決定。
+
+- 群組段（接在 `root` 後）：`comparisons`、`objects`、`pose_comparisons`；segmentation 的 instance 先接 prompt 段再接 `instances`：
+  - 非空 `prompt_name` → `{root}/prompts/{escaped}/instances/{id}`。`{escaped}` 是 `rerun::EntityPathPart::escaped_string()` 的單段跳脫：一般字元與非 ASCII 字元原樣保留，`/`、空白、`%` 等標點加反斜線，Rerun 解析回來剛好是一段且等於原名。結尾的 `\` 改寫成 `\u{005C}`，因為 Rerun 0.45 的 tokenizer 在跳脫過的 `\\` 之後會把下一個 byte 也當成被跳脫，吃掉後面的 `/`。
+  - 空 `prompt_name` → `{root}/unnamed_prompt/instances/{id}`；名稱是 `_` 或 `unnamed_prompt` 的 prompt 照常放在 `prompts/` 下，不會衝突。
+- 葉段（接在群組的 `{id}` 段後）：`mask`、`bbox`、`centroids`、`link`、`summary`、`points`、`center`、`plane/outline`、`plane/normal`、`pose`、`target`、`actual`、`offset`。
+- `child(base, leaf)` = `{base}/{leaf}`。
+- `kind_of_path`：依上述佈局由 path 判斷種類，從尾端讀起所以任何 `root` 都適用；會試一段與兩段的葉（`plane/outline`）。`instances/{id}` 本身是 mask 的 annotation context，歸為 mask。instance 只從尾端解析 `instances/{id}[/mask|/bbox]`，不受 prompt 名稱內容影響，所以看起來像 path 段的 prompt 名稱也不會判斷錯誤。不是這個模組組出的 path → `None`；影像 item 就在 `root`，沒有可辨認的 path，由呼叫端依 primitive 判斷。
+
+### `vec3`：向量與四元數輔助
+
+scene 層用的最小 f64 三維向量／四元數函式，不依賴外部 crate。
+
+- `normalize`：單位向量；`a` 為 0 或非有限 → `None`。`normalize_with_norm` 另外回傳 `|a|`。可以拿來除的 norm 必須是有限且非 0。
+- `to_f32`：窄化轉型，超出 f32 範圍變成 ±inf；`to_finite_f32`：轉型後任一分量非有限（NaN、±inf、超出 f32 範圍）→ `None`。
+- `quat_axes`：四元數 `[x, y, z, w]` 先正規化，回傳旋轉矩陣的三個 column（x̂、ŷ、ẑ 的像）；四元數為 0 或非有限 → `None`。正規化前先除以最大分量的絕對值，平方時才不會溢位（例如分量為 1e200）。
+
+### `style`：顯示樣式 [暫定]
+
+顏色、標籤與數字格式、3D 大小集中在一處，方便修改。
+
+- `PALETTE`：固定調色盤（不透明）。
+- `instance_color(id)` = `PALETTE[id % len]`，用於 `ObjectGeometry`（點雲、中心、平面），同一個 id 在每一幀都同色。先在 u32 取餘數，索引不受 `usize` 寬度影響。
+- `object_color(prompt_name, id)`：segmentation instance 的顏色。以 `prompt_name` 的 FNV-1a 雜湊決定調色盤起點，再依 id 依序取色：同一個 `(prompt, id)` 顏色固定，同一 prompt 下連續 id 顏色不同。
+- `COMPARISON_A_COLOR`／`COMPARISON_B_COLOR`：mask 比對中 A、B 質心的顏色。
+- `AXIS_COLORS`：姿態軸 x、y、z 的顏色；`TARGET_AXIS_COLORS`：目標姿態軸（半透明）；`POSE_OFFSET_COLOR`：目標 → 實際連線。
+- `AXIS_LABELS`：姿態軸標籤，順序同 `AXIS_COLORS`。
+- `id_text`：`"#{id}"`，物件與 instance 名稱中的 id 部分。
+- `label_text(prompt_name, id, confidence)`：`"{prompt_name} #{id} {confidence:.2}"`，例 `cup #3 0.87`；`prompt_name` 為空 → `"#{id} {confidence:.2}"`；信心值非有限 → `?`；有限值不 clamp。
+- `comparison_point_labels`：`["A #{a_id}", "B #{b_id}"]`。
+- `px_text`：`"{value:.1} px"`，非有限 → `"? px"`；`metres_text`：`"{value:.3} m"`，非有限 → `"? m"`。
+- `fixed_text`：`decimals` 位小數，非有限 → `?`；四捨五入後為 0 的值不帶負號（`-0.00001` → `0.0`）。
+- `Style3D`：3D 顯示大小（公尺），沒有 `Default`，值來自參數（預設值見「參數與暫定預設值」）。`plane_half_size` 是平面外框邊長的一半，`axis_length` 是姿態軸與平面法向箭頭的長度。`validate()`：兩欄都必須是有限且 > 0，否則 `StyleError` 指出第一個不合格的欄位。
+
+### `show`：顯示開關 [暫定]
+
+依種類過濾 scene item 的開關（D38），在記錄前套用。
+
+- `ShowConfig`：每種 item 一個開關，沒有 `Default`，值來自參數（預設全開）。`shows(kind)` 回傳該種類是否顯示。
+- `ItemKind`：scene item 的種類，與 `ShowConfig` 的開關一一對應；`Mask` 包含 mask 影像與替它上色的 annotation context。
+- `kind_of`：影像依 primitive 判斷（它在呼叫端的 `root`），其他依 `scene::paths` 的 entity path 佈局判斷；認不出 → `None`。
+- `filter_items`：保留開啟種類的 item，維持原順序；認不出種類的 item 一律保留。
+
+### `timeline`：request_id 時間點 [暫定]
+
+request_id → sequence index，讓同一次請求的所有輸出共用一個時間點（D14）。
+
+- `RequestTimeline::new(capacity)`：`capacity` 是記得幾個 request id，必須 > 0，否則 `TimelineError::ZeroCapacity`。
+- `index(request_id)`：第一次看到 → 下一個序號（0、1、2…），再看到 → 同一個序號；空 id → `None`，不消耗序號。
+- 最多記得 `capacity` 個 id，最早看到的先忘（FIFO）；被忘掉的 id 再出現會拿到新序號，序號不重複使用。
+
+### `rerun_log`：Rerun 對映層
+
+把 scene 的 `LogItem` 記錄到 `RecordingStream`，是核心中唯一依賴 `rerun` crate 的部分（另有 `serve`）。
+
+- `log_items`：依序把每個 item 在它的 entity path 記成一列；遇到第一個失敗就停止。
+- `log_items_at`：同 `log_items`，但全部記在 sequence `timeline` 的同一點：`Some(i)` → 值 `i`；`None` → 這些 item 關閉該 timeline，只用 log time 記錄。Rerun 的 sequence 值是 i64，超過 `i64::MAX` 的序號實務上不會出現，飽和到 `i64::MAX`。
+- 每個 item 一次 `rec.log`，`Primitive` 中每個非空欄位都會送出；共用的 `labels`／`colors` 對每個有這兩欄的變體都以同樣方式附加，空向量就不送該 component（Rerun 改用預設值）。
+- `LogError`：`Item` = 在 `path` 記錄 item 失敗；`Timeline` = timeline 名稱不合法（例如空字串）。
+
+### `serve`：網頁伺服器
+
+Rerun gRPC 資料伺服器（`serve_grpc`）+ 網頁 viewer（`serve_web_viewer`），兩個 port [暫定]。瀏覽器先從 web port 載入 viewer，再連到 `?url=` 給的 gRPC URL。
+
+- `ServeConfig`：沒有 `Default`（D50），值來自參數。`bind_ip` 是容器內監聽位址（例 `"0.0.0.0"`）；`public_host` 是**瀏覽器**用的主機名／IP（另一台電腦不能用 `localhost`）；`web_port` 是網頁 viewer HTTP port；`grpc_port` 是 Rerun gRPC 資料 port；`memory_limit` 是給晚加入的瀏覽器用的伺服器端緩衝，例 `"25%"` 或 `"1GB"`。
+- `grpc_url` = `rerun+http://{public_host}:{grpc_port}/proxy`；`viewer_url` = `http://{public_host}:{web_port}/?url={percent-encoded grpc_url}`。percent-encode 只保留 ASCII 英數字與 `-._~`（RFC 3986 unreserved）。
+- `ServeError`：`AppId`（`app_id` 不是合法的 Rerun application id）、`MemoryLimit`（不合法的 memory limit）、`GrpcPort`（gRPC port 綁不到，例如已被占用）、`WebViewer`（網頁 viewer HTTP 伺服器啟動失敗）、`Grpc`（建立 gRPC recording stream 失敗）、`Record`（`.rrd` 檔無法建立：已存在或目錄不存在）、`Flush`（flush 到 sink 失敗）。
+- `Server`：執行中的伺服器，drop 時停止。`recording()` 是要記錄的 stream，資料送到 gRPC 伺服器；`flush()` 阻塞到目前為止記錄的資料都到達每個 sink（含 `.rrd` 檔），不用 drop 伺服器就能讀到。
+- `RecordConfig`：是否以及在哪裡把所有記錄寫成 `.rrd`，沒有 `Default`（D50）；`path` 的上層目錄必須已存在。
+- `start`：啟動網頁 viewer 與 gRPC 資料伺服器。`start_with_recording`：同 `start`，`record.enabled` 時同一條 recording stream 也寫入 `record.path`（gRPC 與檔案同時）；drop `Server` 時 flush 並關閉檔案。
+- 啟動順序與防護：
+  - 先檢查錄製檔不存在，任何東西啟動前就失敗；建立時再以 `create_new` 原子地檢查一次，永不覆寫。
+  - rerun 的 gRPC sink 在背景執行緒綁 port，失敗只寫 log，所以這裡先試綁 port；試綁後釋放到 rerun 綁定之間有小小的 race，固定設定的 port 可接受。
+  - 網頁 viewer 同步綁 port，被占用時在這裡就回報。
+  - viewer 頁面從 web port 載入，所以 gRPC 伺服器要允許這個 origin（rerun 預設只允許 localhost／127.0.0.1／rerun.io）。
+  - 錄製檔最後才建立，兩個伺服器都啟動後才建，啟動失敗不留檔案。
+  - rerun 0.45 沒有以公開路徑匯出 `WebViewerServer` 型別，`Server` 持有它只是為了 drop。
+
+### `core/examples/demo.rs`：示範程式
+
+啟動 Rerun 網頁 viewer，每秒送一組合成的 vision 輸出（沒有單元測試）。設定只來自環境變數，程式內沒有預設值，由 `just serve` 設定：
+
+- `VIZ_BIND_IP`、`VIZ_PUBLIC_HOST`、`VIZ_WEB_PORT`、`VIZ_GRPC_PORT`、`VIZ_MEMORY_LIMIT`。
+- `VIZ_TIMELINE`：每次請求的輸出共用一個時間點的 sequence timeline。
+- `VIZ_SHOW_<KIND>` = `0` | `1`，每個 `ShowConfig` 欄位一個：`VIZ_SHOW_IMAGE`、`VIZ_SHOW_MASKS`、`VIZ_SHOW_BOXES`、`VIZ_SHOW_MASK_COMPARISONS`、`VIZ_SHOW_POINT_CLOUDS`、`VIZ_SHOW_CENTERS`、`VIZ_SHOW_PLANES`、`VIZ_SHOW_POSES`、`VIZ_SHOW_POSE_COMPARISONS`；其他值或未設定都是錯誤。
+- 選用 `VIZ_RECORD_PATH`：有設且非空時，所有內容也錄到這個 `.rrd`（目錄必須存在）。
+
+3D 顯示大小與 timeline capacity 是示範專用的值。Ctrl+C 會直接結束行程、不執行 destructor，所以每次送出後都 flush，錄製檔才會完整到最後一次請求。合成資料：RGB 漸層影像（x 方向紅、y 方向綠、藍隨時間位移）、與 bbox 同範圍的全圖 mono8 mask、約 1 m 前方一個放在繞 x 軸傾斜平面上的物件，以及平面上 11×11 的點雲。
+
 ## 開發
 
 全部在 Docker 內執行，主機不跑 cargo。映像由範本 ros_node-rs 的 `Dockerfile` 建立（ROS 2 Humble＋Rust，`setup.toml` 設定 `RUST_VERSION`）。

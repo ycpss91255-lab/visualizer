@@ -1,11 +1,8 @@
-//! Known-answer tests for `comparison_items` (API contract: "Cycle 4: MaskComparison" [暫定]).
-
 use visualizer_core::scene::{comparison_items, LogItem, Primitive, Rgba};
 use visualizer_core::{CentroidDelta, MaskComparison, Point2};
 
 const ROOT: &str = "camera/image";
 
-/// a = (10, 20), b = (13, 16): dx = 3, dy = -4, distance = 5 (sign = B − A, y down).
 fn centroid_3_4_5() -> CentroidDelta {
     CentroidDelta {
         a: Point2 { x: 10.0, y: 20.0 },
@@ -48,7 +45,6 @@ fn item<'a>(items: &'a [LogItem], path: &str) -> &'a LogItem {
         .unwrap_or_else(|| panic!("no item {path}: {:?}", paths(items)))
 }
 
-/// (positions, labels, colors) of a Points2D item.
 fn points(item: &LogItem) -> (&[[f32; 2]], &[String], &[Rgba]) {
     match &item.primitive {
         Primitive::Points2D {
@@ -60,7 +56,6 @@ fn points(item: &LogItem) -> (&[[f32; 2]], &[String], &[Rgba]) {
     }
 }
 
-/// (strips, labels) of a LineStrips2D item.
 fn strips(item: &LogItem) -> (&[Vec<[f32; 2]>], &[String]) {
     match &item.primitive {
         Primitive::LineStrips2D { strips, labels, .. } => (strips.as_slice(), labels.as_slice()),
@@ -163,7 +158,6 @@ fn centroid_none_yields_only_summary() {
 
 #[test]
 fn no_metrics_yields_no_items() {
-    // Cycle 8 rule 4: all three metrics None -> no summary item (no empty TextDocument).
     assert!(comparison_items(ROOT, &[comparison(3, 4, None, None, None)]).is_empty());
 }
 
@@ -219,8 +213,6 @@ fn empty_slice_yields_empty_vec() {
     assert!(comparison_items(ROOT, &[]).is_empty());
 }
 
-// --- Cycle 8 robustness rules [暫定] ---
-
 #[test]
 fn all_none_comparison_is_skipped_between_others() {
     let items = comparison_items(
@@ -257,7 +249,6 @@ fn non_finite_centroid_point_omits_centroids_and_link_but_keeps_summary() {
             },
             ..centroid_3_4_5()
         },
-        // f64 -> f32 overflow counts as non-finite.
         CentroidDelta {
             b: Point2 { x: 1e300, y: 16.0 },
             ..centroid_3_4_5()

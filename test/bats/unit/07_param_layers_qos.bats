@@ -1,23 +1,4 @@
 #!/usr/bin/env bats
-# Parameter layers and QoS parameters of the node visualizer
-# (template doc/node-spec.md, "參數分層" and "QoS").
-#
-# Parameter layers, later wins: repo param file < deployment param file <
-# ROS param at start (-p). launch/visualizer.launch.xml takes the
-# deployment param file as the launch argument DEPLOY_ARG (default empty =
-# none); when given, it is loaded after the repo param file. The effective
-# value is read from the running node (`ros2 param get`).
-#
-# QoS: every input port's subscription QoS comes from the parameters
-# qos.input.<port>.{reliability,durability,history,depth}; their defaults
-# live in the repo param file only (no default in code). The schema
-# requires them and restricts their values. visualizer has no output port,
-# so there is no qos.output.*. The QoS seen on the subscriptions
-# (`ros2 topic info -v`) is checked with the ROS subscription layer.
-#
-# Install: only the top-level config/*.param.yaml files go to
-# share/node_ros/config/; node_helper.bash plants a base component dir
-# (config/shell/) and a stray top-level file in the build copy.
 
 DEPLOY_ARG=deploy_param_file
 QOS_KEYS=(reliability durability history depth)
@@ -41,7 +22,6 @@ teardown() {
   node_teardown
 }
 
-# The other value of a two-valued QoS policy.
 flip() {
   case "$1" in
     reliable) echo best_effort ;;
@@ -52,26 +32,20 @@ flip() {
   esac
 }
 
-# schema_check <param file>: run param_schema.sh against the repo schema.
 schema_check() {
   run "${PS}" "$1" "${SCHEMA}"
   echo "exit=${status}"
   echo "${output}"
 }
 
-# deploy_file <yaml under ros__parameters, indented 4>: a deployment param
-# file in the test dir; prints its path.
 deploy_file() {
   local f="${BATS_TEST_TMPDIR}/deploy.param.yaml"
   printf '/**:\n  ros__parameters:\n%s\n' "$1" >"${f}"
   echo "${f}"
 }
 
-# --- parameter layers ----------------------------------------------------------
-
 @test "launch with deploy_param_file: the deployment file's topic name wins over the repo file" {
   local deploy got
-  # Only one parameter: every other one must still come from the repo file.
   deploy="$(deploy_file '    topics:
       input:
         frame: /deploy/frame')"
@@ -108,8 +82,6 @@ deploy_file() {
   echo "topics.input.frame=[${got}]"
   [ "${got}" = "/cli/frame" ]
 }
-
-# --- QoS: param file and schema -------------------------------------------------
 
 @test "repo param file sets qos.input.<port>.{reliability,durability,history,depth} for every port" {
   local port key v
@@ -200,8 +172,6 @@ if "output" in p.get("qos", {}):
   grep -q output <<<"${output}"
 }
 
-# --- QoS: running node ----------------------------------------------------------
-
 @test "-p qos.input.<port>.reliability is the node's value (every port)" {
   local port args=() rel got
   rel="$(flip "$(param_get "${REPO_CONFIG}" qos.input.frame.reliability)")"
@@ -220,7 +190,6 @@ if "output" in p.get("qos", {}):
   require_build
   local params port key f
   params="$(repo_params)"
-  # Every key of one port, and one key of every port.
   for port in "${PORTS[@]}"; do
     for key in "${QOS_KEYS[@]}"; do
       [[ "${port}" == frame || "${key}" == depth ]] || continue
@@ -239,8 +208,6 @@ if "output" in p.get("qos", {}):
   exited_by_itself
   grep -qF 'qos.input.pose_comparisons.reliability' <<<"${output}"
 }
-
-# --- install: only top-level config/*.param.yaml -------------------------------
 
 @test "share/node_ros/config holds exactly the top-level config/*.param.yaml files" {
   require_build

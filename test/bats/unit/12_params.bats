@@ -299,13 +299,16 @@ if bad:
 
 @test "schema rejects negative or malformed memory_limit and accepts the forms rerun parses" {
   require_base serve.memory_limit
-  local v
-  for v in '"-25%"' '"-1GB"' '"150%"' '""' '"lots"' 25; do
-    expect_reject serve.memory_limit "${v}" memory_limit || return 1
+  local v failed=()
+  for v in '"-25%"' '"-1GB"' '"150%"' '""' '"lots"' 25 \
+    '"512"' '"1.5"' '"1KB"' '"1.5B"' '"0"' '"0%"'; do
+    expect_reject serve.memory_limit "${v}" memory_limit || failed+=("reject ${v}")
   done
-  for v in '"25%"' '"100%"' '"2GB"' '"512MiB"' '"0"' '"unlimited"'; do
-    expect_accept serve.memory_limit "${v}" || return 1
+  for v in '"unlimited"' '"25%"' '"100%"' '"512B"' '"2kB"' '"2GB"' '"512MiB"' '"1.5GiB"'; do
+    expect_accept serve.memory_limit "${v}" || failed+=("accept ${v}")
   done
+  echo "wrong: ${failed[*]}"
+  [ "${#failed[@]}" -eq 0 ]
 }
 
 @test "schema rejects non-boolean show.* and record.enabled" {

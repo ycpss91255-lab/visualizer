@@ -158,59 +158,52 @@ pub struct Segmentation {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Point2 {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CentroidDelta {
-    pub a: Point2,
-    pub b: Point2,
-    pub dx: f64,
-    pub dy: f64,
-    pub distance: f64,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct MaskComparison {
     pub request_id: String,
-    pub a_id: u32,
-    pub b_id: u32,
-    pub centroid: Option<CentroidDelta>,
-    pub boundary_distance: Option<f64>,
-    pub non_overlap_pixels: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Plane {
-    pub normal: [f64; 3],
-    pub d: f64,
+    pub prompt_name_a: String,
+    pub instance_id_a: u32,
+    pub prompt_name_b: String,
+    pub instance_id_b: u32,
+    pub centroid_a: [f64; 2],
+    pub centroid_b: [f64; 2],
+    pub centroid_dx: f64,
+    pub centroid_dy: f64,
+    pub centroid_distance: f64,
+    pub boundary_hausdorff: f64,
+    pub boundary_gap: f64,
+    pub non_overlap_pixels: i64,
+    pub overlap_pixels: i64,
+    pub a_pixels: i64,
+    pub b_pixels: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometry {
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
+    pub centroid: [f64; 3],
     pub points: Vec<[f32; 3]>,
-    pub center: [f64; 3],
-    pub plane: Option<Plane>,
+    pub plane: [f64; 4],
+    pub plane_inlier_ratio: f64,
+    pub plane_rmse: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPose {
     pub request_id: String,
-    pub id: u32,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
+    pub normal: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparison {
     pub request_id: String,
-    pub id: u32,
-    pub target: ObjectPose,
-    pub actual: ObjectPose,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub dx: f64,
     pub dy: f64,
     pub dz: f64,

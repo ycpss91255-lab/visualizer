@@ -5,8 +5,8 @@ use visualizer_core::scene::{
 use visualizer_core::show::{filter_items, kind_of, ItemKind, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const STYLE: Style3D = Style3D {
@@ -32,9 +32,57 @@ fn req() -> String {
 fn pose(id: u32, position: [f64; 3]) -> ObjectPose {
     ObjectPose {
         request_id: req(),
-        id,
+        prompt_name: "cup".into(),
+        instance_id: id,
         position,
         orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
+    }
+}
+
+fn geometry(prompt_name: &str, instance_id: u32) -> ObjectGeometry {
+    ObjectGeometry {
+        request_id: req(),
+        prompt_name: prompt_name.into(),
+        instance_id,
+        centroid: [0.0, 0.0, 1.0],
+        points: vec![[0.0, 0.0, 1.0]],
+        plane: [0.0, 0.0, -1.0, 1.0],
+        plane_inlier_ratio: 0.9,
+        plane_rmse: 0.001,
+    }
+}
+
+fn pose_comparison(prompt_name: &str, instance_id: u32) -> PoseComparison {
+    PoseComparison {
+        request_id: req(),
+        prompt_name: prompt_name.into(),
+        instance_id,
+        dx: 0.03,
+        dy: -0.04,
+        dz: 0.0,
+        distance: 0.05,
+    }
+}
+
+fn comparison(pa: &str, a: u32, pb: &str, b: u32) -> MaskComparison {
+    MaskComparison {
+        request_id: req(),
+        prompt_name_a: pa.into(),
+        instance_id_a: a,
+        prompt_name_b: pb.into(),
+        instance_id_b: b,
+        centroid_a: [10.0, 20.0],
+        centroid_b: [13.0, 16.0],
+        centroid_dx: 3.0,
+        centroid_dy: -4.0,
+        centroid_distance: 5.0,
+        boundary_hausdorff: 1.0,
+        boundary_gap: 1.0,
+        non_overlap_pixels: 2,
+        overlap_pixels: 1,
+        a_pixels: 2,
+        b_pixels: 3,
     }
 }
 
@@ -92,35 +140,13 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
         &[K::Mask, K::Mask, K::Box, K::Mask, K::Mask, K::Box],
     );
 
-    let cmp = MaskComparison {
-        request_id: req(),
-        a_id: 3,
-        b_id: 4,
-        centroid: Some(CentroidDelta {
-            a: Point2 { x: 10.0, y: 20.0 },
-            b: Point2 { x: 13.0, y: 16.0 },
-            dx: 3.0,
-            dy: -4.0,
-            distance: 5.0,
-        }),
-        boundary_distance: Some(1.0),
-        non_overlap_pixels: Some(2),
-    };
+    let cmp = comparison("cup", 3, "bowl", 4);
     push(
         comparison_items("camera/image", &[cmp]),
         &[K::MaskComparison, K::MaskComparison, K::MaskComparison],
     );
 
-    let geo = ObjectGeometry {
-        request_id: req(),
-        id: 3,
-        points: vec![[0.0, 0.0, 1.0]],
-        center: [0.0, 0.0, 1.0],
-        plane: Some(Plane {
-            normal: [0.0, 0.0, -1.0],
-            d: 1.0,
-        }),
-    };
+    let geo = geometry("cup", 3);
     push(
         geometry_items("scene", &[geo], &STYLE),
         &[K::PointCloud, K::Center, K::Plane, K::Plane],
@@ -128,21 +154,12 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
 
     push(
         pose_items("scene", &[pose(3, [0.0, 0.0, 1.0])], &STYLE),
-        &[K::Pose],
+        &[K::Pose, K::Pose],
     );
 
-    let pc = PoseComparison {
-        request_id: req(),
-        id: 3,
-        target: pose(3, [0.0, 0.0, 1.0]),
-        actual: pose(3, [0.03, -0.04, 1.0]),
-        dx: 0.03,
-        dy: -0.04,
-        dz: 0.0,
-        distance: 0.05,
-    };
+    let pc = pose_comparison("cup", 3);
     push(
-        pose_comparison_items("scene", &[pc], &STYLE),
+        pose_comparison_items("scene", &[pc], &[pose(3, [0.03, -0.04, 1.0])]),
         &[
             K::PoseComparison,
             K::PoseComparison,
@@ -298,6 +315,124 @@ fn kind_of_classifies_instance_items_for_any_prompt_name() {
                 Some(ItemKind::Mask),
                 Some(ItemKind::Box)
             ],
+            "prompt {prompt:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+#[test]
+fn kind_of_classifies_comparison_items_for_any_prompt_names() {
+    let tricky = [
+        ("cup", "bowl"),
+        ("", ""),
+        ("a/b", "c"),
+        ("comparisons", "instances"),
+        ("x/comparisons/1-2", "summary"),
+        ("1-2", "3"),
+        ("centroids", "link"),
+        ("objects", "pose_comparisons"),
+        ("unnamed_prompt", ""),
+        ("", "unnamed_prompt"),
+        ("prompt-cup", "prompt-"),
+        ("1", "2"),
+        ("a\\", "\\"),
+        ("x/comparisons/prompt-a/1/prompt-b/2", "centroids"),
+        ("x-1", "y-2"),
+        ("50%", "杯"),
+    ];
+    for (pa, pb) in tricky {
+        let items = comparison_items("camera/image", &[comparison(pa, 3, pb, 4)]);
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![Some(ItemKind::MaskComparison); 3],
+            "prompts {pa:?} {pb:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+#[test]
+fn kind_of_classifies_object_items_for_any_prompt_name() {
+    let tricky = [
+        "cup",
+        "",
+        "_",
+        "a/b",
+        "objects",
+        "objects/3",
+        "x/objects/7/pose",
+        "pose",
+        "normal",
+        "plane",
+        "center",
+        "points",
+        "unnamed_prompt",
+        "prompts",
+        "杯子",
+        "\\",
+    ];
+    for prompt in tricky {
+        let mut items = geometry_items("scene", &[geometry(prompt, 3)], &STYLE);
+        items.extend(pose_items(
+            "scene",
+            &[ObjectPose {
+                prompt_name: prompt.into(),
+                ..pose(3, [0.0, 0.0, 1.0])
+            }],
+            &STYLE,
+        ));
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Some(ItemKind::PointCloud),
+                Some(ItemKind::Center),
+                Some(ItemKind::Plane),
+                Some(ItemKind::Plane),
+                Some(ItemKind::Pose),
+                Some(ItemKind::Pose)
+            ],
+            "prompt {prompt:?}: paths {:?}",
+            paths(&items)
+        );
+    }
+}
+
+#[test]
+fn kind_of_classifies_pose_comparison_items_for_any_prompt_name() {
+    let tricky = [
+        "cup",
+        "",
+        "_",
+        "a/b",
+        "pose_comparisons",
+        "pose_comparisons/3",
+        "x/pose_comparisons/7/summary",
+        "target",
+        "actual",
+        "offset",
+        "summary",
+        "objects",
+        "unnamed_prompt",
+        "prompts",
+        "杯子",
+        "a\\",
+    ];
+    for prompt in tricky {
+        let items = pose_comparison_items(
+            "scene",
+            &[pose_comparison(prompt, 3)],
+            &[ObjectPose {
+                prompt_name: prompt.into(),
+                ..pose(3, [0.03, -0.04, 1.0])
+            }],
+        );
+        let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
+        assert_eq!(
+            kinds,
+            vec![Some(ItemKind::PoseComparison); 4],
             "prompt {prompt:?}: paths {:?}",
             paths(&items)
         );

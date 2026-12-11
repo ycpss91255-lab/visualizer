@@ -8,6 +8,6 @@ pub mod timeline;
 mod vec3;
 
 pub use input::{
-    BBox, CentroidDelta, ColorImage, Frame, InputError, Instance, Mask, MaskComparison,
-    ObjectGeometry, ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, PoseComparison, Segmentation,
 };

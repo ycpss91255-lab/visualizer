@@ -12,8 +12,8 @@ use visualizer_core::show::{filter_items, ShowConfig};
 use visualizer_core::style::Style3D;
 use visualizer_core::timeline::RequestTimeline;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const IMAGE_ROOT: &str = "camera/image";
@@ -170,60 +170,61 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     };
 
     let (ca, cb) = (centre(&a), centre(&b));
-    let (dx, dy) = (cb.x - ca.x, cb.y - ca.y);
+    let (dx, dy) = (cb[0] - ca[0], cb[1] - ca[1]);
+    let (a_pixels, b_pixels) = (i64::from(a.w * a.h), i64::from(b.w * b.h));
     let comparison = MaskComparison {
         request_id: request_id.clone(),
-        a_id: 1,
-        b_id: 2,
-        centroid: Some(CentroidDelta {
-            a: ca,
-            b: cb,
-            dx,
-            dy,
-            distance: dx.hypot(dy),
-        }),
-        boundary_distance: Some(dx.abs() - 85.0),
-        non_overlap_pixels: Some(u64::from(a.w * a.h + b.w * b.h)),
+        prompt_name_a: "object".into(),
+        instance_id_a: 1,
+        prompt_name_b: "object".into(),
+        instance_id_b: 2,
+        centroid_a: ca,
+        centroid_b: cb,
+        centroid_dx: dx,
+        centroid_dy: dy,
+        centroid_distance: dx.hypot(dy),
+        boundary_hausdorff: dx.abs(),
+        boundary_gap: dx.abs() - 85.0,
+        non_overlap_pixels: a_pixels + b_pixels,
+        overlap_pixels: 0,
+        a_pixels,
+        b_pixels,
     };
 
     let center = [0.05 * phase.sin(), 0.0, 1.0];
     let tilt: f64 = 0.3;
     let normal = [0.0, -tilt.cos(), -tilt.sin()];
-    let plane = Plane {
-        normal,
-        d: -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]),
-    };
+    let d = -(normal[0] * center[0] + normal[1] * center[1] + normal[2] * center[2]);
     let geometry = ObjectGeometry {
         request_id: request_id.clone(),
-        id: 1,
+        prompt_name: "object".into(),
+        instance_id: 1,
+        centroid: center,
         points: plane_points(center, tilt),
-        center,
-        plane: Some(plane),
+        plane: [normal[0], normal[1], normal[2], d],
+        plane_inlier_ratio: 0.9,
+        plane_rmse: 0.002,
     };
 
     let yaw = 0.5 * phase.sin();
     let actual = ObjectPose {
         request_id: request_id.clone(),
-        id: 1,
+        prompt_name: "object".into(),
+        instance_id: 1,
         position: center,
         orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()],
+        normal,
     };
-    let target = ObjectPose {
-        request_id: request_id.clone(),
-        id: 1,
-        position: [0.0, 0.02, 1.0],
-        orientation: [0.0, 0.0, 0.0, 1.0],
-    };
+    let target_position = [0.0, 0.02, 1.0];
     let d = [
-        actual.position[0] - target.position[0],
-        actual.position[1] - target.position[1],
-        actual.position[2] - target.position[2],
+        actual.position[0] - target_position[0],
+        actual.position[1] - target_position[1],
+        actual.position[2] - target_position[2],
     ];
     let pose_comparison = PoseComparison {
         request_id: request_id.clone(),
-        id: 1,
-        target,
-        actual: actual.clone(),
+        prompt_name: "object".into(),
+        instance_id: 1,
         dx: d[0],
         dy: d[1],
         dz: d[2],
@@ -234,11 +235,15 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     items.extend(segmentation_items(IMAGE_ROOT, &segmentation));
     items.extend(comparison_items(IMAGE_ROOT, &[comparison]));
     items.extend(geometry_items(SCENE_ROOT, &[geometry], &STYLE));
-    items.extend(pose_items(SCENE_ROOT, &[actual], &STYLE));
+    items.extend(pose_items(
+        SCENE_ROOT,
+        std::slice::from_ref(&actual),
+        &STYLE,
+    ));
     items.extend(pose_comparison_items(
         SCENE_ROOT,
         &[pose_comparison],
-        &STYLE,
+        &[actual],
     ));
     items
 }
@@ -265,11 +270,11 @@ fn rect_mask(b: &BBox) -> Mask {
     Mask::from_mono8(WIDTH, HEIGHT, data).expect("demo mask size is consistent")
 }
 
-fn centre(b: &BBox) -> Point2 {
-    Point2 {
-        x: f64::from(b.x) + f64::from(b.w) / 2.0,
-        y: f64::from(b.y) + f64::from(b.h) / 2.0,
-    }
+fn centre(b: &BBox) -> [f64; 2] {
+    [
+        f64::from(b.x) + f64::from(b.w) / 2.0,
+        f64::from(b.y) + f64::from(b.h) / 2.0,
+    ]
 }
 
 fn plane_points(center: [f64; 3], tilt: f64) -> Vec<[f32; 3]> {

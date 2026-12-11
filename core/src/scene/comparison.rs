@@ -1,6 +1,6 @@
 use super::{paths, LogItem, Primitive};
-use crate::style::{comparison_point_labels, px_text, COMPARISON_A_COLOR, COMPARISON_B_COLOR};
-use crate::{MaskComparison, Point2};
+use crate::style::{object_color, object_text, px_text};
+use crate::MaskComparison;
 
 pub fn comparison_items(root: &str, comparisons: &[MaskComparison]) -> Vec<LogItem> {
     comparisons
@@ -10,57 +10,80 @@ pub fn comparison_items(root: &str, comparisons: &[MaskComparison]) -> Vec<LogIt
 }
 
 fn single_comparison_items(root: &str, cmp: &MaskComparison) -> Vec<LogItem> {
-    let base = paths::comparison(root, cmp.a_id, cmp.b_id);
+    let base = paths::comparison(
+        root,
+        &cmp.prompt_name_a,
+        cmp.instance_id_a,
+        &cmp.prompt_name_b,
+        cmp.instance_id_b,
+    );
     let mut items = Vec::with_capacity(3);
-    if let Some((c, a, b)) = cmp
-        .centroid
-        .as_ref()
-        .and_then(|c| Some((c, point(&c.a)?, point(&c.b)?)))
-    {
+    if let (Some(a), Some(b)) = (point(cmp.centroid_a), point(cmp.centroid_b)) {
         items.push(LogItem::new(
             paths::child(&base, paths::CENTROIDS),
             Primitive::Points2D {
                 positions: vec![a, b],
-                labels: comparison_point_labels(cmp.a_id, cmp.b_id).to_vec(),
-                colors: vec![COMPARISON_A_COLOR, COMPARISON_B_COLOR],
+                labels: vec![
+                    object_text(&cmp.prompt_name_a, cmp.instance_id_a),
+                    object_text(&cmp.prompt_name_b, cmp.instance_id_b),
+                ],
+                colors: vec![
+                    object_color(&cmp.prompt_name_a, cmp.instance_id_a),
+                    object_color(&cmp.prompt_name_b, cmp.instance_id_b),
+                ],
             },
         ));
         items.push(LogItem::new(
             paths::child(&base, paths::LINK),
             Primitive::LineStrips2D {
                 strips: vec![vec![a, b]],
-                labels: vec![px_text(c.distance)],
+                labels: vec![px_text(cmp.centroid_distance)],
                 colors: vec![],
             },
         ));
     }
-    let summary = summary_text(cmp);
-    if !summary.is_empty() {
-        items.push(LogItem::new(
-            paths::child(&base, paths::SUMMARY),
-            Primitive::TextDocument { text: summary },
-        ));
-    }
+    items.push(LogItem::new(
+        paths::child(&base, paths::SUMMARY),
+        Primitive::TextDocument {
+            text: summary_text(cmp),
+        },
+    ));
     items
 }
 
-fn point(p: &Point2) -> Option<[f32; 2]> {
-    let v = [p.x as f32, p.y as f32];
+fn point(p: [f64; 2]) -> Option<[f32; 2]> {
+    let v = [p[0] as f32, p[1] as f32];
     v.iter().all(|c| c.is_finite()).then_some(v)
 }
 
 fn summary_text(cmp: &MaskComparison) -> String {
-    let mut lines = Vec::new();
-    if let Some(c) = &cmp.centroid {
-        lines.push(format!("dx: {}", px_text(c.dx)));
-        lines.push(format!("dy: {}", px_text(c.dy)));
-        lines.push(format!("distance: {}", px_text(c.distance)));
+    let lengths = [
+        ("dx", cmp.centroid_dx),
+        ("dy", cmp.centroid_dy),
+        ("distance", cmp.centroid_distance),
+        ("hausdorff", cmp.boundary_hausdorff),
+        ("gap", cmp.boundary_gap),
+    ];
+    let counts = [
+        ("non_overlap", cmp.non_overlap_pixels),
+        ("overlap", cmp.overlap_pixels),
+        ("a_pixels", cmp.a_pixels),
+        ("b_pixels", cmp.b_pixels),
+    ];
+    let lines: Vec<String> = lengths
+        .iter()
+        .filter(|(_, v)| !v.is_nan())
+        .map(|(name, v)| format!("{name}: {}", px_text(*v)))
+        .chain(
+            counts
+                .iter()
+                .filter(|(_, n)| *n >= 0)
+                .map(|(name, n)| format!("{name}: {n}")),
+        )
+        .collect();
+    if lines.is_empty() {
+        "(no metrics)".to_string()
+    } else {
+        lines.join("\n")
     }
-    if let Some(d) = cmp.boundary_distance {
-        lines.push(format!("boundary_distance: {}", px_text(d)));
-    }
-    if let Some(n) = cmp.non_overlap_pixels {
-        lines.push(format!("non_overlap_pixels: {n}"));
-    }
-    lines.join("\n")
 }

@@ -11,8 +11,8 @@ use visualizer_core::scene::{
 };
 use visualizer_core::style::Style3D;
 use visualizer_core::{
-    BBox, CentroidDelta, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry,
-    ObjectPose, PixelFormat, Plane, Point2, PoseComparison, Segmentation,
+    BBox, ColorImage, Frame, Instance, Mask, MaskComparison, ObjectGeometry, ObjectPose,
+    PixelFormat, PoseComparison, Segmentation,
 };
 
 const ROOT: &str = "camera/image";
@@ -181,31 +181,41 @@ fn boxes2d_is_logged_at_exact_position_with_label_and_colour() {
     assert_eq!(colours, vec![colour]);
 }
 
+fn full_comparison() -> MaskComparison {
+    MaskComparison {
+        request_id: "req-1".to_string(),
+        prompt_name_a: "cup".to_string(),
+        instance_id_a: 1,
+        prompt_name_b: "bowl".to_string(),
+        instance_id_b: 2,
+        centroid_a: [10.0, 20.0],
+        centroid_b: [13.0, 16.0],
+        centroid_dx: 3.0,
+        centroid_dy: -4.0,
+        centroid_distance: 5.0,
+        boundary_hausdorff: 2.5,
+        boundary_gap: 1.0,
+        non_overlap_pixels: 42,
+        overlap_pixels: 7,
+        a_pixels: 30,
+        b_pixels: 26,
+    }
+}
+
 fn comparisons() -> Vec<MaskComparison> {
-    vec![
-        MaskComparison {
-            request_id: "req-1".to_string(),
-            a_id: 1,
-            b_id: 2,
-            centroid: Some(CentroidDelta {
-                a: Point2 { x: 10.0, y: 20.0 },
-                b: Point2 { x: 13.0, y: 16.0 },
-                dx: 3.0,
-                dy: -4.0,
-                distance: 5.0,
-            }),
-            boundary_distance: Some(2.5),
-            non_overlap_pixels: Some(42),
-        },
-        MaskComparison {
-            request_id: "req-1".to_string(),
-            a_id: 3,
-            b_id: 4,
-            centroid: None,
-            boundary_distance: None,
-            non_overlap_pixels: Some(7),
-        },
-    ]
+    let counts_only = MaskComparison {
+        instance_id_a: 3,
+        instance_id_b: 4,
+        centroid_a: [f64::NAN, f64::NAN],
+        centroid_b: [f64::NAN, f64::NAN],
+        centroid_dx: f64::NAN,
+        centroid_dy: f64::NAN,
+        centroid_distance: f64::NAN,
+        boundary_hausdorff: f64::NAN,
+        boundary_gap: f64::NAN,
+        ..full_comparison()
+    };
+    vec![full_comparison(), counts_only]
 }
 
 #[test]
@@ -227,7 +237,8 @@ fn comparison_items_are_logged_at_their_paths_with_exact_centroids() {
         items.len()
     );
 
-    let centroids_path = EntityPath::from("camera/image/comparisons/1-2/centroids");
+    let centroids_path =
+        EntityPath::from("camera/image/comparisons/prompt-cup/1/prompt-bowl/2/centroids");
     let chunk = chunks
         .iter()
         .find(|c| c.entity_path() == &centroids_path)
@@ -247,19 +258,21 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
     };
     let objects = [ObjectGeometry {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
+        centroid: [0.1, 0.2, 1.05],
         points: vec![[0.0, 0.0, 1.0], [0.1, 0.1, 1.1]],
-        center: [0.1, 0.2, 1.05],
-        plane: Some(Plane {
-            normal: [0.0, 0.0, -1.0],
-            d: 1.0,
-        }),
+        plane: [0.0, 0.0, -1.0, 1.0],
+        plane_inlier_ratio: 0.85,
+        plane_rmse: 0.004,
     }];
     let poses = [ObjectPose {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
         position: [0.1, 0.2, 1.0],
         orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
     }];
     let mut items = geometry_items(ROOT, &objects, &style);
     items.extend(pose_items(ROOT, &poses, &style));
@@ -274,7 +287,7 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
         .collect();
     let logged: BTreeSet<EntityPath> = chunks.iter().map(|c| c.entity_path().clone()).collect();
     assert_eq!(logged, expected);
-    assert_eq!(expected.len(), 5);
+    assert_eq!(expected.len(), 6);
     assert_eq!(
         chunks.iter().map(Chunk::num_rows).sum::<usize>(),
         items.len()
@@ -283,32 +296,24 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
 
 #[test]
 fn pose_comparison_items_are_logged_at_their_paths() {
-    let style = Style3D {
-        plane_half_size: 0.5,
-        axis_length: 0.2,
-    };
-    let h = std::f64::consts::FRAC_1_SQRT_2;
     let comparisons = [PoseComparison {
         request_id: "req-1".to_string(),
-        id: 7,
-        target: ObjectPose {
-            request_id: "req-1".to_string(),
-            id: 7,
-            position: [0.0, 0.0, 1.0],
-            orientation: [0.0, 0.0, 0.0, 1.0],
-        },
-        actual: ObjectPose {
-            request_id: "req-1".to_string(),
-            id: 7,
-            position: [0.03, -0.04, 1.0],
-            orientation: [0.0, 0.0, h, h],
-        },
+        prompt_name: "cup".to_string(),
+        instance_id: 7,
         dx: 0.03,
         dy: -0.04,
         dz: 0.0,
         distance: 0.05,
     }];
-    let items = pose_comparison_items(ROOT, &comparisons, &style);
+    let poses = [ObjectPose {
+        request_id: "req-1".to_string(),
+        prompt_name: "cup".to_string(),
+        instance_id: 7,
+        position: [0.03, -0.04, 1.0],
+        orientation: [0.0, 0.0, 0.0, 1.0],
+        normal: [0.0, 0.0, -1.0],
+    }];
+    let items = pose_comparison_items(ROOT, &comparisons, &poses);
 
     let (rec, storage) = memory_recording();
     log_items(&rec, &items).expect("log pose comparisons");
@@ -424,10 +429,13 @@ fn geometry_points_item_without_labels_sends_colors_but_no_labels() {
     };
     let objects = [ObjectGeometry {
         request_id: "req-1".to_string(),
-        id: 4,
+        prompt_name: "cup".to_string(),
+        instance_id: 4,
+        centroid: [0.0, 0.0, 1.0],
         points: vec![[0.0, 0.0, 1.0]],
-        center: [0.0, 0.0, 1.0],
-        plane: None,
+        plane: [f64::NAN; 4],
+        plane_inlier_ratio: f64::NAN,
+        plane_rmse: f64::NAN,
     }];
     let items = geometry_items(ROOT, &objects, &style);
     let points_item = items

@@ -13,10 +13,6 @@ pub const PALETTE: [Rgba; 10] = [
     [0, 128, 128, 255],
 ];
 
-pub fn instance_color(id: u32) -> Rgba {
-    PALETTE[(id % PALETTE.len() as u32) as usize]
-}
-
 pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     let offset = prompt_name.bytes().fold(0x811c_9dc5_u32, |h, b| {
         (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
@@ -25,12 +21,16 @@ pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
     PALETTE[((offset % len + id % len) % len) as usize]
 }
 
-pub const COMPARISON_A_COLOR: Rgba = [255, 64, 64, 255];
-pub const COMPARISON_B_COLOR: Rgba = [64, 160, 255, 255];
-
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
-pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
 pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];
+
+pub const POSE_TARGET_LABEL: &str = "target";
+pub const POSE_ACTUAL_LABEL: &str = "actual";
+
+pub fn target_color(color: Rgba) -> Rgba {
+    let [r, g, b, _] = color;
+    [r, g, b, 128]
+}
 
 pub const AXIS_LABELS: [&str; 3] = ["x", "y", "z"];
 
@@ -39,19 +39,19 @@ pub fn id_text(id: u32) -> String {
 }
 
 pub fn label_text(prompt_name: &str, id: u32, confidence: f32) -> String {
-    let name = if prompt_name.is_empty() {
+    format!(
+        "{} {}",
+        object_text(prompt_name, id),
+        fixed_text(f64::from(confidence), 2)
+    )
+}
+
+pub fn object_text(prompt_name: &str, id: u32) -> String {
+    if prompt_name.is_empty() {
         id_text(id)
     } else {
         format!("{prompt_name} {}", id_text(id))
-    };
-    format!("{name} {}", fixed_text(f64::from(confidence), 2))
-}
-
-pub fn comparison_point_labels(a_id: u32, b_id: u32) -> [String; 2] {
-    [
-        format!("A {}", id_text(a_id)),
-        format!("B {}", id_text(b_id)),
-    ]
+    }
 }
 
 pub fn px_text(value: f64) -> String {

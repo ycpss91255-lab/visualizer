@@ -18,7 +18,7 @@ ROS 2 topic ──(ROS 外層，待範本)──▶ 核心輸入型別 ──sce
 | 層 | 模組 | 內容 |
 |---|---|---|
 | Scene | `scene`（`image`、`comparison`、`spatial`、`paths`）、`style`、輸入型別 | 純函式 `輸入 → Vec<LogItem>`。`LogItem` = entity path + `Primitive`，每個 `Primitive` 一對一對應同名的 Rerun archetype。只依賴 rerun 的路徑跳脫（`rerun::EntityPathPart`，用來組出與解析 entity path），不依賴其他 crate。所有「數量與位置」的單元測試都在這層。 |
-| Rerun 對映 | `rerun_log` | `log_items(&RecordingStream, &[LogItem])`：把 primitive 轉成 `rerun::*` archetype 並記錄。只有這層（與 `serve`）依賴 `rerun`（鎖定 `=0.45.0`）。 |
+| Rerun 對映 | `rerun_log` | `log_items(&RecordingStream, &[LogItem])`：把 primitive 轉成 `rerun::*` archetype 並記錄。`rerun` 的 archetype 與 `RecordingStream` 只在這層（與 `serve`）使用；scene 只用到路徑跳脫。`rerun` 鎖定 `=0.45.0`。 |
 | 網頁伺服器 | `serve` | 在容器內啟動 Rerun gRPC 資料伺服器（`serve_grpc`）與網頁 viewer（`serve_web_viewer`），可同時錄製 `.rrd`。 |
 
 輔助模組（不依賴 ROS）：`timeline`（request_id → 時間點）、`show`（顯示開關）。一次請求的流程：

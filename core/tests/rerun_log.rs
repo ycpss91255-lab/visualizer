@@ -296,10 +296,6 @@ fn geometry_and_pose_items_are_logged_at_their_paths() {
 
 #[test]
 fn pose_comparison_items_are_logged_at_their_paths() {
-    let style = Style3D {
-        plane_half_size: 0.5,
-        axis_length: 0.2,
-    };
     let comparisons = [PoseComparison {
         request_id: "req-1".to_string(),
         prompt_name: "cup".to_string(),
@@ -317,7 +313,7 @@ fn pose_comparison_items_are_logged_at_their_paths() {
         orientation: [0.0, 0.0, 0.0, 1.0],
         normal: [0.0, 0.0, -1.0],
     }];
-    let items = pose_comparison_items(ROOT, &comparisons, &poses, &style);
+    let items = pose_comparison_items(ROOT, &comparisons, &poses);
 
     let (rec, storage) = memory_recording();
     log_items(&rec, &items).expect("log pose comparisons");

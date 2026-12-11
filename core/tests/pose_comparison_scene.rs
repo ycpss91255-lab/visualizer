@@ -1,15 +1,11 @@
 use std::collections::BTreeSet;
 
 use visualizer_core::scene::{pose_comparison_items, LogItem, Primitive, Rgba};
-use visualizer_core::style::{object_color, Style3D};
+use visualizer_core::style::object_color;
 use visualizer_core::{ObjectPose, PoseComparison};
 
 const ROOT: &str = "scene";
 const TOL: f32 = 1e-5;
-const STYLE: Style3D = Style3D {
-    plane_half_size: 0.5,
-    axis_length: 0.2,
-};
 const IDENTITY: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 const BASE: &str = "scene/prompts/cup/pose_comparisons/7";
 
@@ -106,7 +102,7 @@ fn known() -> PoseComparison {
 }
 
 fn items_for(comparisons: &[PoseComparison], poses: &[ObjectPose]) -> Vec<LogItem> {
-    pose_comparison_items(ROOT, comparisons, poses, &STYLE)
+    pose_comparison_items(ROOT, comparisons, poses)
 }
 
 fn summary_of(items: &[LogItem]) -> &str {
@@ -429,7 +425,7 @@ fn multiple_comparisons_follow_input_order() {
 
 #[test]
 fn root_is_chosen_by_caller() {
-    let items = pose_comparison_items("x", &[known()], &[measured()], &STYLE);
+    let items = pose_comparison_items("x", &[known()], &[measured()]);
     assert_eq!(items[0].path, "x/prompts/cup/pose_comparisons/7/target");
 }
 

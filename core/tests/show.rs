@@ -159,7 +159,7 @@ fn fixture() -> Vec<(LogItem, ItemKind)> {
 
     let pc = pose_comparison("cup", 3);
     push(
-        pose_comparison_items("scene", &[pc], &[pose(3, [0.03, -0.04, 1.0])], &STYLE),
+        pose_comparison_items("scene", &[pc], &[pose(3, [0.03, -0.04, 1.0])]),
         &[
             K::PoseComparison,
             K::PoseComparison,
@@ -428,7 +428,6 @@ fn kind_of_classifies_pose_comparison_items_for_any_prompt_name() {
                 prompt_name: prompt.into(),
                 ..pose(3, [0.03, -0.04, 1.0])
             }],
-            &STYLE,
         );
         let kinds: Vec<Option<ItemKind>> = items.iter().map(kind_of).collect();
         assert_eq!(

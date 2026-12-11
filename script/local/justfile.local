@@ -1,0 +1,28 @@
+[positional-arguments]
+test *args:
+    ./script/local/test.sh "$@"
+
+lint:
+    ./script/local/lint.sh
+
+[positional-arguments]
+build *args:
+    ./script/local/build.sh "$@"
+
+web_port := "9090"
+grpc_port := "9876"
+memory_limit := "25%"
+timeline := "request"
+record_path := env("RECORD_PATH", "")
+show_image := "1"
+show_masks := "1"
+show_boxes := "1"
+show_mask_comparisons := "1"
+show_point_clouds := "1"
+show_centers := "1"
+show_planes := "1"
+show_poses := "1"
+show_pose_comparisons := "1"
+
+serve:
+    VIZ_BIND_IP=0.0.0.0 VIZ_PUBLIC_HOST="${PUBLIC_HOST:-$(hostname -I | awk '{print $1}')}" VIZ_WEB_PORT={{web_port}} VIZ_GRPC_PORT={{grpc_port}} VIZ_MEMORY_LIMIT={{memory_limit}} VIZ_TIMELINE={{timeline}} VIZ_RECORD_PATH={{record_path}} VIZ_SHOW_IMAGE={{show_image}} VIZ_SHOW_MASKS={{show_masks}} VIZ_SHOW_BOXES={{show_boxes}} VIZ_SHOW_MASK_COMPARISONS={{show_mask_comparisons}} VIZ_SHOW_POINT_CLOUDS={{show_point_clouds}} VIZ_SHOW_CENTERS={{show_centers}} VIZ_SHOW_PLANES={{show_planes}} VIZ_SHOW_POSES={{show_poses}} VIZ_SHOW_POSE_COMPARISONS={{show_pose_comparisons}} ./script/local/serve.sh

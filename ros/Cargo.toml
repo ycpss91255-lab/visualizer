@@ -1,0 +1,26 @@
+[package]
+name = "node_ros"
+description = "ROS 2 adapter: wraps visualizer_core with rclrs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+log.workspace = true
+visualizer_core.workspace = true
+rclrs.workspace = true
+ros-env.workspace = true
+
+[[bin]]
+name = "visualizer"
+path = "src/main.rs"
+
+[[bin]]
+name = "node_ready"
+path = "src/bin/node_ready.rs"
+
+[package.metadata.ros]
+install_to_share = ["share/config", "../schema", "../launch"]

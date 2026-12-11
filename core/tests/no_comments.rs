@@ -113,6 +113,31 @@ fn is_tool_directive(line_no: usize, line: &str) -> bool {
     (line_no == 1 && line.starts_with("#!"))
         || t.starts_with("# syntax=")
         || t.contains("SPDX-License-Identifier:")
+        || is_lint_directive(t)
+        || is_pinned_action_version(line)
+}
+
+fn is_lint_directive(t: &str) -> bool {
+    ["disable=", "enable=", "source=", "shell="]
+        .iter()
+        .any(|d| t.starts_with(&format!("# shellcheck {d}")))
+        || ["ignore=", "shell="]
+            .iter()
+            .any(|d| t.starts_with(&format!("# hadolint {d}")))
+}
+
+fn is_pinned_action_version(line: &str) -> bool {
+    let Some((code, tag)) = line.split_once(" # ") else {
+        return false;
+    };
+    let Some((_, sha)) = code.trim_end().rsplit_once('@') else {
+        return false;
+    };
+    sha.len() == 40
+        && sha.chars().all(|c| c.is_ascii_hexdigit())
+        && tag.trim().starts_with('v')
+        && tag.trim()[1..].starts_with(|c: char| c.is_ascii_digit())
+        && !tag.trim().contains(' ')
 }
 
 fn hash_comment_lines(src: &str) -> Vec<usize> {
@@ -153,30 +178,76 @@ fn hash_comment_lines(src: &str) -> Vec<usize> {
 fn is_hash_comment_file(path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    matches!(ext, "toml" | "yaml" | "yml" | "sh" | "bash" | "just")
-        || name.eq_ignore_ascii_case("justfile")
+    matches!(
+        ext,
+        "toml" | "yaml" | "yml" | "sh" | "bash" | "bats" | "just"
+    ) || name.to_ascii_lowercase().starts_with("justfile")
         || name == "Dockerfile"
         || name.ends_with(".Dockerfile")
 }
 
-fn hash_comment_files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn repo_files(dir: &Path, root: &Path, keep: fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name();
+        if path.is_symlink() {
+            continue;
+        }
         if path.is_dir() {
             if !matches!(
                 name.to_str(),
-                Some(".git" | ".base" | ".cargo-home" | ".claude" | "target")
+                Some(".git" | ".base" | ".cargo-home" | ".claude" | "target" | "log")
             ) {
-                hash_comment_files(&path, out);
+                repo_files(&path, root, keep, out);
             }
-        } else if is_hash_comment_file(&path) {
+        } else if keep(&path) && path != root.join("compose.yaml") {
             out.push(path);
         }
     }
+}
+
+fn hash_comment_files(root: &Path, out: &mut Vec<PathBuf>) {
+    repo_files(root, root, is_hash_comment_file, out);
+}
+
+fn is_xml_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "xml")
+}
+
+fn xml_comment_lines(src: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut inside = false;
+    for (idx, line) in src.lines().enumerate() {
+        let mut rest = line;
+        let mut hit = inside;
+        loop {
+            if inside {
+                match rest.find("-->") {
+                    Some(end) => {
+                        inside = false;
+                        rest = &rest[end + 3..];
+                    }
+                    None => break,
+                }
+            } else {
+                match rest.find("<!--") {
+                    Some(start) => {
+                        hit = true;
+                        inside = true;
+                        rest = &rest[start + 4..];
+                    }
+                    None => break,
+                }
+            }
+        }
+        if hit {
+            found.push(idx + 1);
+        }
+    }
+    found
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -197,7 +268,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn core_sources_have_no_comments() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    for sub in ["src", "tests", "examples"] {
+    for sub in ["src", "tests", "examples", "../ros/src", "../ros/tests"] {
         rust_files(&root.join(sub), &mut files);
     }
     files.sort();
@@ -205,6 +276,10 @@ fn core_sources_have_no_comments() {
         !files.is_empty(),
         "no .rs files found under {}",
         root.display()
+    );
+    assert!(
+        files.iter().any(|f| f.starts_with(root.join("../ros/src"))),
+        "ros/ sources are not scanned"
     );
     let mut hits = Vec::new();
     for path in &files {
@@ -231,11 +306,14 @@ fn config_files_have_no_hash_comments() {
     hash_comment_files(&root, &mut files);
     files.sort();
     for expected in [
-        "justfile",
+        "script/local/justfile.local",
         "Cargo.toml",
         "core/Cargo.toml",
-        ".github/workflows/ci.yaml",
-        "docker/dev.Dockerfile",
+        "ros/Cargo.toml",
+        "setup.toml",
+        ".github/workflows/main.yaml",
+        "Dockerfile",
+        "config/visualizer.param.yaml",
     ] {
         assert!(
             files.contains(&root.join(expected)),
@@ -256,6 +334,81 @@ fn config_files_have_no_hash_comments() {
         "comments found ({}):\n{}",
         hits.len(),
         hits.join("\n")
+    );
+}
+
+#[test]
+fn xml_files_have_no_comments() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = root.canonicalize().unwrap_or(root);
+    let mut files = Vec::new();
+    repo_files(&root, &root, is_xml_file, &mut files);
+    files.sort();
+    for expected in ["launch/visualizer.launch.xml", "ros/package.xml"] {
+        assert!(
+            files.contains(&root.join(expected)),
+            "{expected} is not scanned"
+        );
+    }
+    let mut hits = Vec::new();
+    for path in &files {
+        let src = std::fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()));
+        let rel = path.strip_prefix(&root).unwrap_or(path);
+        for line in xml_comment_lines(&src) {
+            hits.push(format!("{}:{line}", rel.display()));
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "comments found ({}):\n{}",
+        hits.len(),
+        hits.join("\n")
+    );
+}
+
+#[test]
+fn xml_comment_reports_every_line() {
+    assert_eq!(
+        xml_comment_lines("<a>\n  <!-- x\n  y -->\n<b/> <!-- z -->\n</a>\n"),
+        vec![2, 3, 4]
+    );
+}
+
+#[test]
+fn xml_without_comment_is_clean() {
+    assert!(xml_comment_lines("<?xml version=\"1.0\"?>\n<a href=\"x--y\"/>\n").is_empty());
+}
+
+#[test]
+fn lint_directives_are_allowed() {
+    assert!(hash_comment_lines(
+        "# shellcheck disable=SC2016\n# shellcheck source=a.sh\n# hadolint ignore=DL3006\nx\n"
+    )
+    .is_empty());
+}
+
+#[test]
+fn prose_naming_a_linter_is_a_comment() {
+    assert_eq!(
+        hash_comment_lines("# hadolint tracks SHELL\n# shellcheck publishes x\n"),
+        vec![1, 2]
+    );
+}
+
+#[test]
+fn version_after_sha_pinned_action_is_allowed() {
+    assert!(hash_comment_lines(
+        "      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v4\n"
+    )
+    .is_empty());
+}
+
+#[test]
+fn comment_after_tag_pinned_action_is_found() {
+    assert_eq!(
+        hash_comment_lines("      - uses: actions/checkout@v4 # v4\n"),
+        vec![1]
     );
 }
 

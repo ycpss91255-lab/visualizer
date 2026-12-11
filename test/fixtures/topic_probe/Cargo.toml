@@ -1,0 +1,11 @@
+[package]
+name = "topic_probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+node_ros = { path = "../../../ros" }
+ros-env = "0.3"

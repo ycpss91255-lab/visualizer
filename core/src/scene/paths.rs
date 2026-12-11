@@ -70,8 +70,11 @@ pub fn object(root: &str, prompt_name: &str, id: u32) -> String {
     format!("{root}/{}/{OBJECTS}/{id}", prompt_group(prompt_name))
 }
 
-pub fn pose_comparison(root: &str, id: u32) -> String {
-    format!("{root}/{POSE_COMPARISONS}/{id}")
+pub fn pose_comparison(root: &str, prompt_name: &str, id: u32) -> String {
+    format!(
+        "{root}/{}/{POSE_COMPARISONS}/{id}",
+        prompt_group(prompt_name)
+    )
 }
 
 /// `{base}/{leaf}`, e.g. `child(base, MASK)`, `child(base, PLANE_OUTLINE)`.

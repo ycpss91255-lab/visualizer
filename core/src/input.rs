@@ -219,14 +219,12 @@ pub struct ObjectPose {
     pub normal: [f64; 3],
 }
 
-/// Target vs actual pose of one object; deltas are `actual − target` (metres, xyz only).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparison {
     /// Request this output belongs to (same id across one request's outputs).
     pub request_id: String,
-    pub id: u32,
-    pub target: ObjectPose,
-    pub actual: ObjectPose,
+    pub prompt_name: String,
+    pub instance_id: u32,
     pub dx: f64,
     pub dy: f64,
     pub dz: f64,

@@ -29,8 +29,6 @@ pub fn object_color(prompt_name: &str, id: u32) -> Rgba {
 
 /// Pose axis colours x, y, z.
 pub const AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
-/// Target pose axis colours x, y, z (half transparent).
-pub const TARGET_AXIS_COLORS: [Rgba; 3] = [[255, 0, 0, 128], [0, 255, 0, 128], [0, 0, 255, 128]];
 /// Colour of the target → actual offset line.
 pub const POSE_OFFSET_COLOR: Rgba = [255, 255, 0, 255];
 

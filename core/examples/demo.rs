@@ -234,24 +234,16 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
         orientation: [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()],
         normal,
     };
-    let target = ObjectPose {
-        request_id: request_id.clone(),
-        prompt_name: "object".into(),
-        instance_id: 1,
-        position: [0.0, 0.02, 1.0],
-        orientation: [0.0, 0.0, 0.0, 1.0],
-        normal: [0.0, 0.0, -1.0],
-    };
+    let target_position = [0.0, 0.02, 1.0];
     let d = [
-        actual.position[0] - target.position[0],
-        actual.position[1] - target.position[1],
-        actual.position[2] - target.position[2],
+        actual.position[0] - target_position[0],
+        actual.position[1] - target_position[1],
+        actual.position[2] - target_position[2],
     ];
     let pose_comparison = PoseComparison {
         request_id: request_id.clone(),
-        id: 1,
-        target,
-        actual: actual.clone(),
+        prompt_name: "object".into(),
+        instance_id: 1,
         dx: d[0],
         dy: d[1],
         dz: d[2],
@@ -262,10 +254,15 @@ fn synthetic_items(tick: i64, request_id: &str) -> Vec<LogItem> {
     items.extend(segmentation_items(IMAGE_ROOT, &segmentation));
     items.extend(comparison_items(IMAGE_ROOT, &[comparison]));
     items.extend(geometry_items(SCENE_ROOT, &[geometry], &STYLE));
-    items.extend(pose_items(SCENE_ROOT, &[actual], &STYLE));
+    items.extend(pose_items(
+        SCENE_ROOT,
+        std::slice::from_ref(&actual),
+        &STYLE,
+    ));
     items.extend(pose_comparison_items(
         SCENE_ROOT,
         &[pose_comparison],
+        &[actual],
         &STYLE,
     ));
     items

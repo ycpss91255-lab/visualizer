@@ -36,7 +36,7 @@ impl Throttle {
     }
 
     pub fn allow_record(&mut self, record: &Record, now: Instant) -> bool {
-        let file = record.file().unwrap_or(record.target());
+        let file = record.file().unwrap_or_default();
         let line = record.line().unwrap_or(0);
         self.allow_key((file.to_owned(), line, record.target().to_owned()), now)
     }

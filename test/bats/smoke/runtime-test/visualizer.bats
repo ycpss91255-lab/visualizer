@@ -36,3 +36,15 @@ teardown() {
   viz_start ros2 launch node_ros visualizer.launch.xml
   wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
 }
+
+@test "runtime：node_ros 的執行檔用 ldd 找得到所有共享函式庫" {
+  local exe n=0
+  for exe in "$(ros2 pkg prefix node_ros)"/lib/node_ros/*; do
+    n=$((n + 1))
+    run ldd "${exe}"
+    echo "${exe}: ${output}"
+    [ "${status}" -eq 0 ]
+    if grep -q 'not found' <<<"${output}"; then return 1; fi
+  done
+  [ "${n}" -gt 0 ]
+}

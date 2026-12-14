@@ -2,7 +2,7 @@
 
 run_cargo_test() {
   local manifest="$1" log="$2"
-  cargo test --workspace --locked --manifest-path "${manifest}" >"${log}" 2>&1
+  cargo test --workspace --locked --no-fail-fast --manifest-path "${manifest}" >"${log}" 2>&1
 }
 
 setup_file() {

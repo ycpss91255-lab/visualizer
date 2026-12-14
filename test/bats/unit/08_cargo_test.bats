@@ -45,12 +45,7 @@ every_test_file_ran() {
 }
 
 @test "cargo test ran every core integration test file (core/tests/*.rs)" {
-  local f name missing=""
-  for f in "${RS_SRC}"/core/tests/*.rs; do
-    name="$(basename "${f}")"
-    grep -qE "^ *Running tests/${name} " "${LOG}" || missing+=" ${name}"
-  done
-  [ -z "${missing}" ] || { echo "not run:${missing}"; grep -E '^ *Running ' "${LOG}"; false; }
+  every_test_file_ran "${RS_SRC}/core/tests" "${LOG}"
 }
 
 @test "cargo test ran every ros integration test file (ros/tests/*.rs)" {

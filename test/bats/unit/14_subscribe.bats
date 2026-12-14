@@ -134,8 +134,12 @@ wait_subscribed() {
 }
 
 @test "self-check: subscription_count reads the count from ros2 topic info" {
-  local got
-  got="$(ros2() { printf 'Type: x/msg/Y\nPublisher count: 0\nSubscription count: 3\n'; }; subscription_count /a)"
+  local got fake_bin="${BATS_TEST_TMPDIR}/fake_bin"
+  mkdir -p "${fake_bin}"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    "printf 'Type: x/msg/Y\\nPublisher count: 0\\nSubscription count: 3\\n'" >"${fake_bin}/ros2"
+  chmod +x "${fake_bin}/ros2"
+  got="$(PATH="${fake_bin}:${PATH}" subscription_count /a)"
   echo "got=[${got}]"
   [ "${got}" = "3" ]
 }

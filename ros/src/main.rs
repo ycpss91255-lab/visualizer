@@ -40,6 +40,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             ))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let (_declared, params) = node_ros::params::declare(&node)?;
+    let _settings = node_ros::params::settings(&params, std::time::SystemTime::now())?;
 
     node_ros::shutdown::halt_on_signals(executor.commands().clone())?;
     readiness.ready()?;

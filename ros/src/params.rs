@@ -1,6 +1,11 @@
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::time::SystemTime;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rclrs::{Node, ParameterVariant};
 
 use visualizer_core::serve::{RecordConfig, ServeConfig};
 use visualizer_core::show::ShowConfig;
@@ -44,10 +49,227 @@ impl fmt::Display for ParamError {
 
 impl std::error::Error for ParamError {}
 
-pub fn settings(_params: &ParamMap, _started_at: SystemTime) -> Result<Settings, ParamError> {
-    Err(ParamError {
-        message: "not implemented".to_owned(),
+impl ParamError {
+    fn new(message: String) -> Self {
+        Self { message }
+    }
+
+    fn at(name: &str, reason: impl fmt::Display) -> Self {
+        Self::new(format!("parameter '{name}': {reason}"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    Bool,
+    Integer,
+    Double,
+    String,
+}
+
+pub const PARAMS: &[(&str, ParamKind)] = &[
+    ("serve.bind_ip", ParamKind::String),
+    ("serve.public_host", ParamKind::String),
+    ("serve.web_port", ParamKind::Integer),
+    ("serve.grpc_port", ParamKind::Integer),
+    ("serve.memory_limit", ParamKind::String),
+    ("record.enabled", ParamKind::Bool),
+    ("record.dir", ParamKind::String),
+    ("timeline.name", ParamKind::String),
+    ("timeline.capacity", ParamKind::Integer),
+    ("show.image", ParamKind::Bool),
+    ("show.masks", ParamKind::Bool),
+    ("show.boxes", ParamKind::Bool),
+    ("show.mask_comparisons", ParamKind::Bool),
+    ("show.point_clouds", ParamKind::Bool),
+    ("show.centers", ParamKind::Bool),
+    ("show.planes", ParamKind::Bool),
+    ("show.poses", ParamKind::Bool),
+    ("show.pose_comparisons", ParamKind::Bool),
+    ("style.plane_half_size", ParamKind::Double),
+    ("style.axis_length", ParamKind::Double),
+];
+
+pub struct DeclaredParams {
+    _handles: Vec<Box<dyn Any>>,
+}
+
+impl fmt::Debug for DeclaredParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeclaredParams").finish_non_exhaustive()
+    }
+}
+
+pub fn declare(node: &Node) -> Result<(DeclaredParams, ParamMap), ParamError> {
+    let mut handles: Vec<Box<dyn Any>> = Vec::with_capacity(PARAMS.len());
+    let mut map = ParamMap::new();
+    for &(name, kind) in PARAMS {
+        let value = match kind {
+            ParamKind::Bool => ParamValue::Bool(mandatory::<bool>(node, name, &mut handles)?),
+            ParamKind::Integer => ParamValue::Integer(mandatory::<i64>(node, name, &mut handles)?),
+            ParamKind::Double => ParamValue::Double(mandatory::<f64>(node, name, &mut handles)?),
+            ParamKind::String => {
+                ParamValue::String(mandatory::<Arc<str>>(node, name, &mut handles)?.to_string())
+            }
+        };
+        map.insert(name.to_owned(), value);
+    }
+    Ok((DeclaredParams { _handles: handles }, map))
+}
+
+fn mandatory<T: ParameterVariant + 'static>(
+    node: &Node,
+    name: &str,
+    handles: &mut Vec<Box<dyn Any>>,
+) -> Result<T, ParamError> {
+    let param = node
+        .declare_parameter::<T>(name)
+        .mandatory()
+        .map_err(|e| ParamError::at(name, e))?;
+    let value = param.get();
+    handles.push(Box::new(param));
+    Ok(value)
+}
+
+pub fn settings(params: &ParamMap, started_at: SystemTime) -> Result<Settings, ParamError> {
+    let web_port = port(params, "serve.web_port")?;
+    let grpc_port = port(params, "serve.grpc_port")?;
+    if web_port == grpc_port {
+        return Err(ParamError::new(format!(
+            "parameters 'serve.web_port' and 'serve.grpc_port' must differ, both are {web_port}"
+        )));
+    }
+    let serve = ServeConfig {
+        bind_ip: string(params, "serve.bind_ip")?,
+        public_host: string(params, "serve.public_host")?,
+        web_port,
+        grpc_port,
+        memory_limit: string(params, "serve.memory_limit")?,
+    };
+
+    let dir = PathBuf::from(string(params, "record.dir")?);
+    if !dir.is_absolute() {
+        return Err(ParamError::at(
+            "record.dir",
+            format!(
+                "must be an absolute path, got {:?}",
+                dir.display().to_string()
+            ),
+        ));
+    }
+    let record = RecordConfig {
+        enabled: boolean(params, "record.enabled")?,
+        path: dir.join(record_file_name(started_at)),
+    };
+
+    let capacity_value = integer(params, "timeline.capacity")?;
+    let capacity = usize::try_from(capacity_value).map_err(|_| {
+        ParamError::at(
+            "timeline.capacity",
+            format!("must not be negative, got {capacity_value}"),
+        )
+    })?;
+    let timeline = TimelineConfig {
+        name: string(params, "timeline.name")?,
+        capacity,
+    };
+
+    let show = ShowConfig {
+        image: boolean(params, "show.image")?,
+        masks: boolean(params, "show.masks")?,
+        boxes: boolean(params, "show.boxes")?,
+        mask_comparisons: boolean(params, "show.mask_comparisons")?,
+        point_clouds: boolean(params, "show.point_clouds")?,
+        centers: boolean(params, "show.centers")?,
+        planes: boolean(params, "show.planes")?,
+        poses: boolean(params, "show.poses")?,
+        pose_comparisons: boolean(params, "show.pose_comparisons")?,
+    };
+
+    let style = Style3D {
+        plane_half_size: double(params, "style.plane_half_size")? as f32,
+        axis_length: double(params, "style.axis_length")? as f32,
+    };
+
+    Ok(Settings {
+        serve,
+        record,
+        timeline,
+        show,
+        style,
     })
+}
+
+fn lookup<'a>(params: &'a ParamMap, name: &str) -> Result<&'a ParamValue, ParamError> {
+    params
+        .get(name)
+        .ok_or_else(|| ParamError::at(name, "missing"))
+}
+
+fn wrong_type(name: &str, expected: &str, got: &ParamValue) -> ParamError {
+    ParamError::at(name, format!("expected {expected}, got {got:?}"))
+}
+
+fn string(params: &ParamMap, name: &str) -> Result<String, ParamError> {
+    match lookup(params, name)? {
+        ParamValue::String(v) => Ok(v.clone()),
+        other => Err(wrong_type(name, "a string", other)),
+    }
+}
+
+fn boolean(params: &ParamMap, name: &str) -> Result<bool, ParamError> {
+    match lookup(params, name)? {
+        ParamValue::Bool(v) => Ok(*v),
+        other => Err(wrong_type(name, "a bool", other)),
+    }
+}
+
+fn integer(params: &ParamMap, name: &str) -> Result<i64, ParamError> {
+    match lookup(params, name)? {
+        ParamValue::Integer(v) => Ok(*v),
+        other => Err(wrong_type(name, "an integer", other)),
+    }
+}
+
+fn double(params: &ParamMap, name: &str) -> Result<f64, ParamError> {
+    match lookup(params, name)? {
+        ParamValue::Double(v) => Ok(*v),
+        other => Err(wrong_type(name, "a double", other)),
+    }
+}
+
+fn port(params: &ParamMap, name: &str) -> Result<u16, ParamError> {
+    let value = integer(params, name)?;
+    u16::try_from(value)
+        .map_err(|_| ParamError::at(name, format!("must be in 0..=65535, got {value}")))
+}
+
+fn record_file_name(started_at: SystemTime) -> String {
+    let secs = started_at
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = i64::try_from(secs / 86_400).unwrap_or(i64::MAX);
+    let rem = secs % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "visualizer-{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z.rrd",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
 }
 
 const VALUE_FLAGS: &[&str] = &[

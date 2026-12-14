@@ -1,6 +1,7 @@
 pub use rclrs;
 pub use visualizer_core;
 
+pub mod convert;
 pub mod logging;
 pub mod params;
 pub mod qos;

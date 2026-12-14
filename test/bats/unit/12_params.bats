@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 SHOW_KEYS=(image masks boxes mask_comparisons point_clouds centers planes poses pose_comparisons)
-STRING_KEYS=(serve.bind_ip serve.public_host serve.memory_limit record.path timeline.name)
+STRING_KEYS=(serve.bind_ip serve.public_host serve.memory_limit record.dir timeline.name)
 INT_KEYS=(serve.web_port serve.grpc_port timeline.capacity)
 FLOAT_KEYS=(style.plane_half_size style.axis_length)
 SECTIONS=(serve record timeline show style)
@@ -108,11 +108,11 @@ else:
         bad.append("serve.public_host: %r is not localhost or an example host" % (h,))
 
 record = p.get("record", {}) if isinstance(p.get("record"), dict) else {}
-path = record.get("path")
-if path is None:
-    bad.append("record.path is missing")
-elif str(path).startswith(("/", "~")):
-    bad.append("record.path: %r is not a relative example path" % (path,))
+rdir = record.get("dir")
+if rdir is None:
+    bad.append("record.dir is missing")
+elif not str(rdir).startswith("/"):
+    bad.append("record.dir: %r is not an absolute example path" % (rdir,))
 
 if bad:
     sys.exit("\n".join(bad))
@@ -121,7 +121,7 @@ if bad:
 
 example_fixture() {
   local f="${BATS_TEST_TMPDIR}/example_${RANDOM}.param.yaml"
-  printf '/**:\n  ros__parameters:\n    serve:\n      bind_ip: "%s"\n      public_host: "%s"\n    record:\n      path: "%s"\n' \
+  printf '/**:\n  ros__parameters:\n    serve:\n      bind_ip: "%s"\n      public_host: "%s"\n    record:\n      dir: "%s"\n' \
     "$1" "$2" "$3" >"${f}"
   echo "${f}"
 }
@@ -189,6 +189,14 @@ if bad:
   [ "${got}" = False ]
 }
 
+@test "repo param file: record.dir is /tmp/visualizer and record.path is gone" {
+  local got
+  got="$(param_get "${REPO_CONFIG}" record.dir)" || { echo "missing record.dir"; return 1; }
+  echo "record.dir=[${got}]"
+  [ "${got}" = /tmp/visualizer ]
+  ! has_key "${REPO_CONFIG}" record.path || { echo "record.path is still set"; return 1; }
+}
+
 @test "repo param file holds example values only (no private IP, real host name or personal path)" {
   run check_example_values "${REPO_CONFIG}"
   echo "exit=${status}"
@@ -199,7 +207,7 @@ if bad:
 @test "example-value check: accepts localhost, 127.0.0.1 and example host names" {
   local h f
   for h in localhost 127.0.0.1 viewer.example demo.example.com; do
-    f="$(example_fixture 0.0.0.0 "${h}" recordings/visualizer.rrd)"
+    f="$(example_fixture 0.0.0.0 "${h}" /tmp/visualizer)"
     run check_example_values "${f}"
     echo "public_host ${h}: exit=${status} ${output}"
     [ "${status}" -eq 0 ] || return 1
@@ -209,12 +217,12 @@ if bad:
 @test "example-value check: rejects private, CGNAT and public IPs anywhere in the file" {
   local ip f
   for ip in 10.0.0.5 172.16.3.4 192.168.1.20 100.64.0.1 169.254.1.1 8.8.8.8; do
-    f="$(example_fixture 0.0.0.0 "${ip}" recordings/visualizer.rrd)"
+    f="$(example_fixture 0.0.0.0 "${ip}" /tmp/visualizer)"
     run check_example_values "${f}"
     echo "public_host ${ip}: exit=${status} ${output}"
     [ "${status}" -ne 0 ] || return 1
     grep -qF "${ip}" <<<"${output}" || return 1
-    f="$(example_fixture "${ip}" localhost recordings/visualizer.rrd)"
+    f="$(example_fixture "${ip}" localhost /tmp/visualizer)"
     run check_example_values "${f}"
     echo "bind_ip ${ip}: exit=${status} ${output}"
     [ "${status}" -ne 0 ] || return 1
@@ -224,7 +232,7 @@ if bad:
 @test "example-value check: rejects a real-looking host name as public_host" {
   local h f
   for h in robot-lab-01 viewer.company.com; do
-    f="$(example_fixture 0.0.0.0 "${h}" recordings/visualizer.rrd)"
+    f="$(example_fixture 0.0.0.0 "${h}" /tmp/visualizer)"
     run check_example_values "${f}"
     echo "public_host ${h}: exit=${status} ${output}"
     [ "${status}" -ne 0 ] || return 1
@@ -232,13 +240,22 @@ if bad:
   done
 }
 
-@test "example-value check: rejects absolute and home-directory record paths" {
+@test "example-value check: accepts /tmp/visualizer as record.dir" {
+  local f
+  f="$(example_fixture 0.0.0.0 localhost /tmp/visualizer)"
+  run check_example_values "${f}"
+  echo "exit=${status} ${output}"
+  [ "${status}" -eq 0 ]
+}
+
+@test "example-value check: rejects relative and home-directory record dirs" {
   local p f
-  for p in /home/someone/rec.rrd /root/rec.rrd /data/rec.rrd '~/rec.rrd'; do
+  for p in /home/someone/rec /root/rec '~/rec' '~someone/rec' recordings ./recordings; do
     f="$(example_fixture 0.0.0.0 localhost "${p}")"
     run check_example_values "${f}"
-    echo "record.path ${p}: exit=${status} ${output}"
+    echo "record.dir ${p}: exit=${status} ${output}"
     [ "${status}" -ne 0 ] || return 1
+    grep -qF record.dir <<<"${output}" || return 1
   done
 }
 
@@ -320,12 +337,41 @@ if bad:
   done
 }
 
-@test "schema rejects empty bind_ip, public_host, record.path and timeline.name" {
-  require_base serve.bind_ip serve.public_host record.path timeline.name
+@test "schema rejects empty bind_ip, public_host, record.dir and timeline.name" {
+  require_base serve.bind_ip serve.public_host record.dir timeline.name
   local k
-  for k in serve.bind_ip serve.public_host record.path timeline.name; do
+  for k in serve.bind_ip serve.public_host record.dir timeline.name; do
     expect_reject "${k}" '""' "${k##*.}" || return 1
   done
+}
+
+@test "schema accepts an absolute record.dir" {
+  require_base record.dir
+  local v
+  for v in /tmp/visualizer / /var/lib/visualizer /data/rec/; do
+    expect_accept record.dir "${v}" || return 1
+  done
+}
+
+@test "schema rejects a relative or empty record.dir" {
+  require_base record.dir
+  local v
+  for v in recordings recordings/demo ./recordings ../recordings '~/recordings' '"~"' . '""' '" /tmp/visualizer"'; do
+    expect_reject record.dir "${v}" dir || return 1
+  done
+}
+
+@test "schema rejects a non-string record.dir" {
+  require_base record.dir
+  local v
+  for v in 1 true '[/tmp/visualizer]'; do
+    expect_reject record.dir "${v}" dir || return 1
+  done
+}
+
+@test "schema rejects a leftover record.path" {
+  require_base record.dir
+  expect_reject record.path /tmp/visualizer/visualizer.rrd "'path'"
 }
 
 @test "schema rejects an unknown key in every settings section" {

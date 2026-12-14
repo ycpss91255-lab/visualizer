@@ -689,6 +689,29 @@ mod tests {
     }
 
     #[test]
+    fn declared_params_are_exactly_what_settings_reads() {
+        let declared: ParamMap = PARAMS
+            .iter()
+            .map(|&(name, kind)| {
+                let value = match kind {
+                    ParamKind::Bool => ParamValue::Bool(true),
+                    ParamKind::Integer => ParamValue::Integer(0),
+                    ParamKind::Double => ParamValue::Double(0.0),
+                    ParamKind::String => ParamValue::String(String::new()),
+                };
+                (name.to_owned(), value)
+            })
+            .collect();
+        let kinds = |m: &ParamMap| -> Vec<(String, std::mem::Discriminant<ParamValue>)> {
+            m.iter()
+                .map(|(k, v)| (k.clone(), std::mem::discriminant(v)))
+                .collect()
+        };
+        assert_eq!(PARAMS.len(), declared.len(), "duplicate name in PARAMS");
+        assert_eq!(kinds(&declared), kinds(&example()));
+    }
+
+    #[test]
     fn every_missing_parameter_is_named() {
         for key in example().keys() {
             let mut m = example();

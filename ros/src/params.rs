@@ -172,10 +172,11 @@ pub fn settings(params: &ParamMap, started_at: SystemTime) -> Result<Settings, P
                 format!("must be >= 1, got {capacity_value}"),
             )
         })?;
-    let timeline = TimelineConfig {
-        name: string(params, "timeline.name")?,
-        capacity,
-    };
+    let name = string(params, "timeline.name")?;
+    if name.is_empty() {
+        return Err(ParamError::at("timeline.name", "must not be empty"));
+    }
+    let timeline = TimelineConfig { name, capacity };
 
     let show = ShowConfig {
         image: boolean(params, "show.image")?,

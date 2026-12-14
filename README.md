@@ -211,7 +211,7 @@ RECORD_PATH=/src/ros_node-rs/recordings/demo.rrd just serve    # 檔案在 repo 
 
 ## 參數與暫定預設值
 
-核心的 config／style struct **沒有 `Default`**（D50）：預設值只在 `config/visualizer.param.yaml`（`serve.*`、`record.*`、`timeline.*`、`show.*`、`style.*`），型別與範圍由 `schema/visualizer.schema.json` 檢查；node 讀取這些參數並建出核心 struct 的部分隨 ROS 訂閱層加入。參數檔只放範例值（`public_host: localhost`、相對的 `record.path`），實際部署的主機名或 IP 放在部署參數檔或用 `-p` 覆寫。下表的預設值是暫定的。
+核心的 config／style struct **沒有 `Default`**（D50）：預設值只在 `config/visualizer.param.yaml`（`serve.*`、`record.*`、`timeline.*`、`show.*`、`style.*`），型別與範圍由 `schema/visualizer.schema.json` 檢查；node 讀取這些參數並建出核心 struct 的部分隨 ROS 訂閱層加入。參數檔只放範例值（`public_host: localhost`、`record.dir: /tmp/visualizer`），實際部署的主機名或 IP 放在部署參數檔或用 `-p` 覆寫。下表的預設值是暫定的。
 
 `Style3D`（3D 顯示大小，公尺；ROS 層載入參數時呼叫 `Style3D::validate()`，兩欄都必須是有限且 > 0）：
 
@@ -236,6 +236,8 @@ RECORD_PATH=/src/ros_node-rs/recordings/demo.rrd just serve    # 檔案在 repo 
 |---|---|---|
 | `enabled` | `false` | 是否錄製（`just serve`：`RECORD_PATH` 非空即開啟） |
 | `path` | （無） | 輸出檔路徑，上層目錄必須存在 |
+
+參數 `record.*`：`enabled` 與 `dir`。`dir` 是錄製目錄，必須是非空的絕對路徑，schema 拒絕相對路徑與舊的 `record.path`；範例值 `/tmp/visualizer` 只是範例。node 每次啟動在 `dir` 下建立 `visualizer-<UTC 時間 YYYYmmddTHHMMSSZ>.rrd`，當作 `RecordConfig.path`：重開錄製不會因為檔案已存在而失敗，也不依賴 node 的工作目錄；核心「檔案已存在就拒絕」的規則不變。node 讀取參數並組出檔名隨 ROS 訂閱層加入。
 
 ## ROS node 與 topic
 
@@ -390,7 +392,7 @@ Rerun gRPC 資料伺服器（`serve_grpc`）+ 網頁 viewer（`serve_web_viewer`
 - `ServeError`：`AppId`（`app_id` 不是合法的 Rerun application id）、`MemoryLimit`（不合法的 memory limit）、`GrpcPort`（gRPC port 綁不到，例如已被占用）、`WebViewer`（網頁 viewer HTTP 伺服器啟動失敗）、`Grpc`（建立 gRPC recording stream 失敗）、`Record`（`.rrd` 檔無法建立：已存在或目錄不存在）、`Flush`（flush 到 sink 失敗）。
 - `Server`：執行中的伺服器，drop 時停止。`recording()` 是要記錄的 stream，資料送到 gRPC 伺服器；`flush()` 阻塞到目前為止記錄的資料都到達每個 sink（含 `.rrd` 檔），不用 drop 伺服器就能讀到。
 - `RecordConfig`：是否以及在哪裡把所有記錄寫成 `.rrd`，沒有 `Default`（D50）；`path` 的上層目錄必須已存在。
-- `start`：啟動網頁 viewer 與 gRPC 資料伺服器。`start_with_recording`：同 `start`，`record.enabled` 時同一條 recording stream 也寫入 `record.path`（gRPC 與檔案同時）；drop `Server` 時 flush 並關閉檔案。
+- `start`：啟動網頁 viewer 與 gRPC 資料伺服器。`start_with_recording`：同 `start`，`record.enabled` 時同一條 recording stream 也寫入 `RecordConfig.path`（gRPC 與檔案同時；node 由參數 `record.dir` 組出這個路徑，見「參數與暫定預設值」）；drop `Server` 時 flush 並關閉檔案。
 - 啟動順序與防護：
   - 先檢查錄製檔不存在，任何東西啟動前就失敗；建立時再以 `create_new` 原子地檢查一次，永不覆寫。
   - rerun 的 gRPC sink 在背景執行緒綁 port，失敗只寫 log，所以這裡先試綁 port；試綁後釋放到 rerun 綁定之間有小小的 race，固定設定的 port 可接受。

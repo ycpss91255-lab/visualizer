@@ -164,13 +164,15 @@
             "enabled": {
               "type": "boolean"
             },
-            "path": {
-              "$ref": "#/definitions/nonempty"
+            "dir": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^/"
             }
           },
           "required": [
             "enabled",
-            "path"
+            "dir"
           ],
           "additionalProperties": false
         },

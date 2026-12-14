@@ -48,7 +48,7 @@
       memory_limit: 25%
     record:
       enabled: false
-      path: recordings/visualizer.rrd
+      dir: /tmp/visualizer
     timeline:
       name: request
       capacity: 64

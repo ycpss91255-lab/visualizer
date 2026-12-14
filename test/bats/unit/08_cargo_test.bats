@@ -1,11 +1,15 @@
 #!/usr/bin/env bats
 
+run_cargo_test() {
+  local manifest="$1" log="$2"
+  cargo test --workspace --locked --no-fail-fast --manifest-path "${manifest}" >"${log}" 2>&1
+}
+
 setup_file() {
   load test_helper
   local src rc=0
   src="$(rs_stage_src)"
-  cargo test --workspace --locked --manifest-path "${src}/Cargo.toml" \
-    >"${RS_WS}/cargo_test.log" 2>&1 || rc=$?
+  run_cargo_test "${src}/Cargo.toml" "${RS_WS}/cargo_test.log" || rc=$?
   echo "${rc}" >"${RS_WS}/cargo_test.status"
 }
 
@@ -88,4 +92,19 @@ every_test_file_ran() {
   [ "${failed}" -eq 0 ]
   [ "${want}" -gt 0 ]
   [ "${got}" -ge "${want}" ]
+}
+
+@test "run_cargo_test：fixture 裡一個測試檔失敗時，其他測試檔仍有執行，結束碼仍非 0" {
+  local src fixture log
+  src="$(rs_stage_src)"
+  fixture="${src}/test/fixtures/cargo_partial_fail"
+  log="${BATS_TEST_TMPDIR}/cargo_partial_fail.log"
+  run run_cargo_test "${fixture}/Cargo.toml" "${log}"
+  echo "exit=${status}"
+  [ "${status}" -ne 0 ]
+  grep -qE '^ *Running tests/a_fails\.rs ' "${log}"
+  grep -qE '^test result: FAILED\. 0 passed; 1 failed;' "${log}"
+  run every_test_file_ran "${fixture}/tests" "${log}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
 }

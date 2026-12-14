@@ -56,6 +56,11 @@ log_names() {
   done
 }
 
+failed_at_declaration() {
+  grep -qF "'${2}': parameter was declared as non-optional" <<<"$1" ||
+    { echo "'${2}' did not fail when the node declared it"; return 1; }
+}
+
 missing_param_fails() {
   local params="$1" name="$2" f
   f="${BATS_TEST_TMPDIR}/no_${name//./_}.param.yaml"
@@ -63,6 +68,7 @@ missing_param_fails() {
   run_node --params-file "${f}"
   exited_by_itself || { echo "without ${name}"; return 1; }
   log_names "${output}" "${name}"
+  failed_at_declaration "${output}" "${name}"
 }
 
 @test "a param file without one serve/record/timeline/show/style setting: node fails naming it (every setting)" {
@@ -146,4 +152,14 @@ missing_param_fails() {
   run bash -c 'status=0; '"$(declare -f exited_by_itself)"'; exited_by_itself'
   echo "${output}"
   [ "${status}" -ne 0 ]
+}
+
+@test "self-check: the declaration check fails when only settings() names the missing parameter" {
+  run failed_at_declaration "visualizer: parameter 'style.axis_length': missing" style.axis_length
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  run failed_at_declaration "visualizer: parameter 'style.plane_half_size': parameter was declared as non-optional but no value was available" style.axis_length
+  echo "${output}"
+  [ "${status}" -ne 0 ]
+  failed_at_declaration "visualizer: parameter 'style.axis_length': parameter was declared as non-optional but no value was available" style.axis_length
 }

@@ -1,0 +1,34 @@
+#!/usr/bin/env bats
+
+VIZ_WEB_PORT=9090
+VIZ_GRPC_PORT=9876
+
+setup() {
+  load visualizer_helper
+  viz_setup
+}
+
+teardown() {
+  viz_teardown
+}
+
+@test "runtime：node_ros 已安裝，含 launch 檔與參數檔" {
+  run viz_share
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [ -f "${output}/launch/visualizer.launch.xml" ]
+  [ -f "${output}/config/visualizer.param.yaml" ]
+}
+
+@test "runtime：ros2 run 直接啟動 visualizer，開出 Rerun web 與 gRPC port" {
+  local share
+  share="$(viz_share)" || { echo "${share}"; return 1; }
+  viz_start ros2 run node_ros visualizer --ros-args --params-file "${share}/config/visualizer.param.yaml"
+  wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
+}
+
+@test "runtime：ros2 launch 啟動 visualizer，開出 Rerun web 與 gRPC port" {
+  viz_share >/dev/null || { viz_share; return 1; }
+  viz_start ros2 launch node_ros visualizer.launch.xml
+  wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
+}

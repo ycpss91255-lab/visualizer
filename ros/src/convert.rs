@@ -56,6 +56,61 @@ pub enum ConvertError {
     },
 }
 
+impl std::fmt::Display for ConvertError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ConvertError::UnsupportedEncoding { field, encoding } => write!(
+                f,
+                "{field}: unsupported encoding {encoding:?} (expected rgb8, bgr8 or mono8)"
+            ),
+            ConvertError::Step {
+                field,
+                expected,
+                actual,
+            } => write!(f, "{field}: step must be {expected} bytes, got {actual}"),
+            ConvertError::Image { field, source } => write!(f, "{field}: {source}"),
+            ConvertError::BigEndian { field } => {
+                write!(f, "{field}: big-endian point data is not supported")
+            }
+            ConvertError::MissingPointField { field, name } => {
+                write!(f, "{field}: missing point field {name:?}")
+            }
+            ConvertError::PointFieldType {
+                field,
+                name,
+                datatype,
+                count,
+            } => write!(
+                f,
+                "{field}: point field {name:?} must be one FLOAT32, got datatype {datatype} with count {count}"
+            ),
+            ConvertError::PointFieldOffset {
+                field,
+                name,
+                offset,
+                point_step,
+            } => write!(
+                f,
+                "{field}: point field {name:?} at offset {offset} does not fit in point_step {point_step}"
+            ),
+            ConvertError::DataLength {
+                field,
+                expected,
+                actual,
+            } => write!(f, "{field}: data must be {expected} bytes, got {actual}"),
+        }
+    }
+}
+
+impl std::error::Error for ConvertError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            ConvertError::Image { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
 fn pixel_format(encoding: &str) -> Option<PixelFormat> {
     match encoding {
         "rgb8" => Some(PixelFormat::Rgb8),

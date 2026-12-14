@@ -30,7 +30,7 @@ node_teardown() {
     kill -KILL -- "-${pid}" 2>/dev/null || kill -KILL "${pid}" 2>/dev/null || true
   done
   wait 2>/dev/null || true
-  ros2 daemon stop >/dev/null 2>&1 || true
+  timeout --kill-after=5 30 ros2 daemon stop >/dev/null 2>&1 || true
 }
 
 rs_node_build_once() {
@@ -68,7 +68,7 @@ require_build() {
 }
 
 share_dir() {
-  ros2 pkg prefix --share node_ros 2>/dev/null
+  timeout --kill-after=5 60 ros2 pkg prefix --share node_ros 2>/dev/null
 }
 
 repo_params() {
@@ -156,14 +156,14 @@ exited_by_itself() {
 }
 
 node_param() {
-  local name="$1" out=""
-  for _ in $(seq 1 15); do
+  local name="$1" out="" deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     if ! kill -0 "${NODE_PID}" 2>/dev/null; then
       echo "node exited early" >&2
       cat "${NODE_LOG}" >&2
       return 1
     fi
-    out="$(ros2 param get --no-daemon "${NODE}" "${name}" 2>&1)" &&
+    out="$(timeout --kill-after=2 10 ros2 param get --no-daemon "${NODE}" "${name}" 2>&1)" &&
       [[ "${out}" == *" value is: "* ]] && { echo "${out#* value is: }"; return 0; }
     sleep 1
   done
@@ -173,14 +173,14 @@ node_param() {
 }
 
 node_param_names() {
-  local out=""
-  for _ in $(seq 1 15); do
+  local out="" deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     if ! kill -0 "${NODE_PID}" 2>/dev/null; then
       echo "node exited early" >&2
       cat "${NODE_LOG}" >&2
       return 1
     fi
-    out="$(ros2 param list --no-daemon "${NODE}" 2>/dev/null)" || true
+    out="$(timeout --kill-after=2 10 ros2 param list --no-daemon "${NODE}" 2>/dev/null)" || true
     if grep -q 'topics\.' <<<"${out}"; then
       sed 's/^ *//' <<<"${out}" | grep -v ':$' | sort
       return 0

@@ -445,3 +445,28 @@ fn cache_with_capacity_one_holds_latest_request() {
     cache.insert(vec![cached("r2", 1)]);
     assert_eq!(cache.request_ids(), vec!["r2"]);
 }
+
+#[test]
+fn hidden_poses_are_still_cached_for_pose_comparison() {
+    let show = ShowConfig {
+        poses: false,
+        ..all_on()
+    };
+    let mut w = Wiring::new(show, style(), 4);
+    let pose_items = w.object_poses(&pose_msg("r1")).expect("valid poses");
+    let items = w
+        .pose_comparisons(&pose_cmp_msg("r1"))
+        .expect("valid pose comparisons");
+    assert_eq!(
+        (paths(&pose_items), paths(&items)),
+        (
+            set(&[]),
+            set(&[
+                "scene/prompts/cup/pose_comparisons/1/target",
+                "scene/prompts/cup/pose_comparisons/1/actual",
+                "scene/prompts/cup/pose_comparisons/1/offset",
+                "scene/prompts/cup/pose_comparisons/1/summary",
+            ])
+        )
+    );
+}

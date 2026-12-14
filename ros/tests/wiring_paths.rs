@@ -470,3 +470,18 @@ fn hidden_poses_are_still_cached_for_pose_comparison() {
         )
     );
 }
+
+#[test]
+fn cache_appends_poses_of_same_request_across_inserts() {
+    let mut cache = PoseCache::new(2);
+    cache.insert(vec![cached("r1", 1)]);
+    cache.insert(vec![cached("r2", 1)]);
+    cache.insert(vec![cached("r1", 2)]);
+    assert_eq!(
+        (cache.request_ids(), cache.get("r1")),
+        (
+            vec!["r1".to_string(), "r2".to_string()],
+            &[cached("r1", 1), cached("r1", 2)][..]
+        )
+    );
+}

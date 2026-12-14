@@ -56,6 +56,12 @@ pub enum ConvertError {
     },
 }
 
+impl std::fmt::Display for ConvertError {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Ok(())
+    }
+}
+
 fn pixel_format(encoding: &str) -> Option<PixelFormat> {
     match encoding {
         "rgb8" => Some(PixelFormat::Rgb8),

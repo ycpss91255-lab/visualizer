@@ -269,16 +269,16 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 - `Segmentation`：一個 prompt 在一次請求中的分割結果（對應 vision_interfaces `SegmentationResult`），`prompt_name` 可為空。同一次請求的不同 prompt 可以有相同的 `instance_id`。
 - `Point2`：像素座標（影像座標，y 向下）。
 - `CentroidDelta`：mask A、B 的質心與位移，正負號 = B − A。
-- `MaskComparison`：兩個 instance 的 mask 比對（對應 `mask_compare_core::Comparison`），`None` 表示該指標沒有選用或沒有提供。
+- `MaskComparison`：兩個 instance 的 mask 比對（對應 `mask_compare_core::Comparison`），兩端各以 (`prompt_name_*`, `instance_id_*`) 識別。長度類指標（`f64`）為 NaN、像素數（`i64`）為負值，表示該指標沒有計算。
 - `Plane`：平面 `normal · p + d = 0`（相機光學座標系，公尺）。
 - `ObjectGeometry`：物件點雲、中心與選用的擬合平面（相機光學座標系，公尺）。
-- `ObjectPose`：物件姿態，位置（公尺）與四元數 `[x, y, z, w]`。
-- `PoseComparison`：一個物件的目標與實際姿態；差值是 `actual − target`（公尺，只算 xyz）。
+- `ObjectPose`：物件姿態，位置（公尺）、四元數 `[x, y, z, w]` 與 `normal` 向量。
+- `PoseComparison`：一個物件的目標與實際位置差，`dx`／`dy`／`dz` = `actual − target`（公尺，只算 xyz），`distance` 是距離。
 - 每個輸出型別的 `request_id` 是它所屬的請求，同一次請求的所有輸出 id 相同。
 
 ### `scene`：Scene 層
 
-純函式，把輸入轉成 `LogItem`（entity path + primitive）。每個 `Primitive` 一對一對應同名的 Rerun archetype，由 `rerun_log` 負責對映。子模組依輸入分：`image`（Frame、SegmentationResult）、`comparison`（MaskComparison）、`spatial`（ObjectGeometry、ObjectPose、PoseComparison）；entity path 佈局 [暫定] 在 `paths`。
+純函式，把輸入轉成 `LogItem`（entity path + primitive）。每個 `Primitive` 一對一對應同名的 Rerun archetype，由 `rerun_log` 負責對映；scene 只用到 rerun 的路徑跳脫與解析（`paths`），不使用 archetype 或 `RecordingStream`。子模組依輸入分：`image`（Frame、SegmentationResult）、`comparison`（MaskComparison）、`spatial`（ObjectGeometry、ObjectPose、PoseComparison）；entity path 佈局 [暫定] 在 `paths`。
 
 - `Rgba`：顏色 `[r, g, b, a]`。
 - `LogItem`：要記錄什麼（`primitive`）與記錄在哪裡（`path`，Rerun entity path）。
@@ -303,30 +303,32 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 
 #### `scene::comparison`：mask 比對
 
-- `comparison_items`：依輸入順序，每組比對先送質心與連線（只在 `centroid` 存在且兩點都是有限值時），再送 summary（只在至少提供一個指標時）。
+- `comparison_items`：依輸入順序，每組比對先送質心與連線（只在 `centroid_a`、`centroid_b` 都是有限值時），再一定送 summary。
+- 質心標籤用 `style::object_text`，顏色用 `style::object_color`，兩端各以自己的 `(prompt_name, instance_id)` 決定；連線標籤是 `style::px_text(centroid_distance)`。
 - 像素位置轉成 f32；非有限（含 f64 → f32 溢位）視為沒有該點。
-- summary 每個提供的指標一行，順序固定，`None` 的指標省略。
+- summary 每個有計算的指標一行，順序固定（dx、dy、distance、hausdorff、gap、non_overlap、overlap、a_pixels、b_pixels）；長度為 NaN、像素數為負值的指標省略，全部省略時寫 `(no metrics)`。
 
 #### `scene::spatial`：3D 輸入
 
 相機光學座標系，公尺。
 
-- `geometry_items`：依輸入順序，每個物件送點雲（有點時）、中心、平面外框與法向量（平面有效時）。中心非有限 → 不送中心也不送平面，因為平面外框是以中心定位。
+- `geometry_items`：依輸入順序，每個物件送點雲（濾掉非有限的點後還有點時）、中心、平面外框與法向量（平面有效時）。中心非有限 → 不送中心也不送平面，因為平面外框是以中心定位。顏色用 `style::object_color`，中心標籤用 `style::object_text`；平面外框標籤為 `inliers {plane_inlier_ratio:.2} rmse {plane_rmse:.3} m`。
 - 平面外框：把中心投影到平面上，畫一個正方形外框，加上法向量箭頭。平面退化（法向量為 0／非有限，或 `d` 非有限）→ 不送。外框四角為 `c + h·(su·u + sv·v)`。
 - 平面內的正交基底 `(u, v)`：對單位法向量 `n`，`u = normalize(n × X̂)`；當 `n` 與 X̂ 夾角在約 25° 以內（`|n·X̂| > 0.9`）改用 `n × Ŷ`，所以外積不會退化（單位 `n` 時 `|n × helper| ≥ sqrt(1 − 0.9²) > 0`，正規化不會失敗）。
-- `pose_items`：依輸入順序，每個姿態把 x／y／z 三軸送成一個 `Arrows3D`，長度 `style.axis_length`；四元數為 0／非有限或位置非有限 → 略過。
-- `pose_comparison_items`：依輸入順序，每組比對送目標軸、實際軸（姿態無效者各自省略）、offset 線（任一位置非有限時省略）、summary。
+- `pose_items`：依輸入順序，每個姿態把 x／y／z 三軸送成一個 `Arrows3D`（`pose`），長度 `style.axis_length`，四元數為 0／非有限或位置非有限 → 不送；位置有限且 `normal` 可正規化時，另送一個 `normal` 箭頭（`pose/normal`，物體顏色，長度 `style.axis_length`）。
+- `pose_comparison_items(root, comparisons, poses)`：依輸入順序，每組比對以同一 `request_id`、同一 (`prompt_name`, `instance_id`) 的第一個 `ObjectPose` 為量測位置，目標位置 = 量測位置 − (dx, dy, dz)。兩者都是有限值時送目標點（物體顏色經 `style::target_color` 變半透明，標籤 `target`）、量測點（物體顏色，標籤 `actual`）與 offset 線（`POSE_OFFSET_COLOR`，標籤 `style::metres_text(distance)`）；找不到量測姿態或位置非有限時三者都不送。summary（dx、dy、dz、distance，單位 m）一定送。
 
 #### `scene::paths`：entity path 佈局 [暫定]
 
 scene 層送出的每個 path 都在這裡組出，`kind_of_path` 也在這裡把它解析回來，所以佈局只需改一處。`root` 一律由呼叫端決定。
 
-- 群組段（接在 `root` 後）：`comparisons`、`objects`、`pose_comparisons`；segmentation 的 instance 先接 prompt 段再接 `instances`：
-  - 非空 `prompt_name` → `{root}/prompts/{escaped}/instances/{id}`。`{escaped}` 是 `rerun::EntityPathPart::escaped_string()` 的單段跳脫：一般字元與非 ASCII 字元原樣保留，`/`、空白、`%` 等標點加反斜線，Rerun 解析回來剛好是一段且等於原名。結尾的 `\` 改寫成 `\u{005C}`，因為 Rerun 0.45 的 tokenizer 在跳脫過的 `\\` 之後會把下一個 byte 也當成被跳脫，吃掉後面的 `/`。
-  - 空 `prompt_name` → `{root}/unnamed_prompt/instances/{id}`；名稱是 `_` 或 `unnamed_prompt` 的 prompt 照常放在 `prompts/` 下，不會衝突。
-- 葉段（接在群組的 `{id}` 段後）：`mask`、`bbox`、`centroids`、`link`、`summary`、`points`、`center`、`plane/outline`、`plane/normal`、`pose`、`target`、`actual`、`offset`。
+- `instance`、`object`、`pose_comparison`：`{root}/{g}/instances/{id}`、`{root}/{g}/objects/{id}`、`{root}/{g}/pose_comparisons/{id}`。
+  - 非空 `prompt_name` → `{g}` = `prompts/{escaped}`。`{escaped}` 是 `rerun::EntityPathPart::escaped_string()` 的單段跳脫：一般字元與非 ASCII 字元原樣保留，`/`、空白、`%` 等標點加反斜線，Rerun 解析回來剛好是一段且等於原名。結尾的 `\` 改寫成 `\u{005C}`，因為 Rerun 0.45 的 tokenizer 在跳脫過的 `\\` 之後會把下一個 byte 也當成被跳脫，吃掉後面的 `/`。
+  - 空 `prompt_name` → `{g}` = `unnamed_prompt`；名稱是 `_` 或 `unnamed_prompt` 的 prompt 照常放在 `prompts/` 下，不會衝突。
+- `comparison`：`{root}/comparisons/{sa}/{a}/{sb}/{b}`，`{a}`、`{b}` 是兩端的 `instance_id`；非空 `prompt_name` → `{s}` = `prompt-{名稱}` 整段跳脫，空名稱 → `unnamed_prompt`。非空名稱一定以 `prompt-` 開頭，所以兩者不會相撞。
+- 葉段（接在 `{id}` 段或 comparison 的 `{b}` 段後）：`mask`、`bbox`、`centroids`、`link`、`summary`、`points`、`center`、`plane/outline`、`plane/normal`、`pose`、`pose/normal`、`target`、`actual`、`offset`。
 - `child(base, leaf)` = `{base}/{leaf}`。
-- `kind_of_path`：依上述佈局由 path 判斷種類，從尾端讀起所以任何 `root` 都適用；會試一段與兩段的葉（`plane/outline`）。`instances/{id}` 本身是 mask 的 annotation context，歸為 mask。instance 只從尾端解析 `instances/{id}[/mask|/bbox]`，不受 prompt 名稱內容影響，所以看起來像 path 段的 prompt 名稱也不會判斷錯誤。不是這個模組組出的 path → `None`；影像 item 就在 `root`，沒有可辨認的 path，由呼叫端依 primitive 判斷。
+- `kind_of_path`：依上述佈局由 path 判斷種類（用 `rerun::EntityPath` 解析、取回未跳脫的段），從尾端讀起所以任何 `root` 都適用；會試一段與兩段的葉（`plane/outline`、`pose/normal`）。comparison 認 `comparisons/{sa}/{a}/{sb}/{b}/{centroids|link|summary}`。`instances/{id}` 本身是 mask 的 annotation context，歸為 mask。instance 只從尾端解析 `instances/{id}[/mask|/bbox]`，不受 prompt 名稱內容影響，所以看起來像 path 段的 prompt 名稱也不會判斷錯誤。不是這個模組組出的 path → `None`；影像 item 就在 `root`，沒有可辨認的 path，由呼叫端依 primitive 判斷。
 
 ### `vec3`：向量與四元數輔助
 
@@ -341,17 +343,17 @@ scene 層用的最小 f64 三維向量／四元數函式，不依賴外部 crate
 顏色、標籤與數字格式、3D 大小集中在一處，方便修改。
 
 - `PALETTE`：固定調色盤（不透明）。
-- `instance_color(id)` = `PALETTE[id % len]`，用於 `ObjectGeometry`（點雲、中心、平面），同一個 id 在每一幀都同色。先在 u32 取餘數，索引不受 `usize` 寬度影響。
-- `object_color(prompt_name, id)`：segmentation instance 的顏色。以 `prompt_name` 的 FNV-1a 雜湊決定調色盤起點，再依 id 依序取色：同一個 `(prompt, id)` 顏色固定，同一 prompt 下連續 id 顏色不同。
-- `COMPARISON_A_COLOR`／`COMPARISON_B_COLOR`：mask 比對中 A、B 質心的顏色。
-- `AXIS_COLORS`：姿態軸 x、y、z 的顏色；`TARGET_AXIS_COLORS`：目標姿態軸（半透明）；`POSE_OFFSET_COLOR`：目標 → 實際連線。
+- `object_color(prompt_name, id)`：物體的顏色，用於 segmentation instance、mask 比對兩端的質心、`ObjectGeometry`（點雲、中心、平面）、姿態 `normal` 箭頭與姿態比對。以 `prompt_name` 的 FNV-1a 雜湊決定調色盤起點，再依 id 依序取色：同一個 `(prompt, id)` 在每一幀都同色，同一 prompt 下連續 id 顏色不同。先在 u32 取餘數，索引不受 `usize` 寬度影響。
+- `target_color(color)`：同色、alpha 改為 128，用於姿態比對的目標點。
+- `AXIS_COLORS`：姿態軸 x、y、z 的顏色（紅、綠、藍）；`POSE_OFFSET_COLOR`：目標 → 實際連線（黃）。
+- `POSE_TARGET_LABEL`／`POSE_ACTUAL_LABEL`：姿態比對目標點與量測點的標籤（`target`、`actual`）。
 - `AXIS_LABELS`：姿態軸標籤，順序同 `AXIS_COLORS`。
 - `id_text`：`"#{id}"`，物件與 instance 名稱中的 id 部分。
-- `label_text(prompt_name, id, confidence)`：`"{prompt_name} #{id} {confidence:.2}"`，例 `cup #3 0.87`；`prompt_name` 為空 → `"#{id} {confidence:.2}"`；信心值非有限 → `?`；有限值不 clamp。
-- `comparison_point_labels`：`["A #{a_id}", "B #{b_id}"]`。
+- `object_text(prompt_name, id)`：`"{prompt_name} #{id}"`；`prompt_name` 為空 → `"#{id}"`。用於 mask 比對的質心標籤與 3D 中心標籤。
+- `label_text(prompt_name, id, confidence)`：`object_text` 後接 `fixed_text(confidence, 2)`，例 `cup #3 0.87`；`prompt_name` 為空 → `"#{id} {confidence:.2}"`；信心值非有限 → `?`；有限值不 clamp。
 - `px_text`：`"{value:.1} px"`，非有限 → `"? px"`；`metres_text`：`"{value:.3} m"`，非有限 → `"? m"`。
 - `fixed_text`：`decimals` 位小數，非有限 → `?`；四捨五入後為 0 的值不帶負號（`-0.00001` → `0.0`）。
-- `Style3D`：3D 顯示大小（公尺），沒有 `Default`，值來自參數（預設值見「參數與暫定預設值」）。`plane_half_size` 是平面外框邊長的一半，`axis_length` 是姿態軸與平面法向箭頭的長度。`validate()`：兩欄都必須是有限且 > 0，否則 `StyleError` 指出第一個不合格的欄位。
+- `Style3D`：3D 顯示大小（公尺），沒有 `Default`，值來自參數（預設值見「參數與暫定預設值」）。`plane_half_size` 是平面外框邊長的一半，`axis_length` 是姿態軸、平面法向箭頭與姿態 `normal` 箭頭的長度。`validate()`：兩欄都必須是有限且 > 0，否則 `StyleError` 指出第一個不合格的欄位。
 
 ### `show`：顯示開關 [暫定]
 
@@ -372,7 +374,7 @@ request_id → sequence index，讓同一次請求的所有輸出共用一個時
 
 ### `rerun_log`：Rerun 對映層
 
-把 scene 的 `LogItem` 記錄到 `RecordingStream`，是核心中唯一依賴 `rerun` crate 的部分（另有 `serve`）。
+把 scene 的 `LogItem` 轉成 `rerun::*` archetype 並記錄到 `RecordingStream`。`rerun` 的 archetype 與 `RecordingStream` 只在這層與 `serve` 使用；scene 只用到 rerun 的路徑跳脫與解析（見 `scene::paths`）。
 
 - `log_items`：依序把每個 item 在它的 entity path 記成一列；遇到第一個失敗就停止。
 - `log_items_at`：同 `log_items`，但全部記在 sequence `timeline` 的同一點：`Some(i)` → 值 `i`；`None` → 這些 item 關閉該 timeline，只用 log time 記錄。Rerun 的 sequence 值是 i64，超過 `i64::MAX` 的序號實務上不會出現，飽和到 `i64::MAX`。

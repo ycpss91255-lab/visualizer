@@ -1,10 +1,12 @@
 use ros_env::builtin_interfaces::msg::Time;
 use ros_env::sensor_msgs::msg::Image;
 use ros_env::vision_interfaces::msg::{
-    Frame as FrameMsg, Instance as InstanceMsg, SegmentationResult,
+    Frame as FrameMsg, Instance as InstanceMsg, MaskComparisonArray, ObjectGeometryArray,
+    ObjectPoseArray, PoseComparisonArray, SegmentationResult,
 };
 use visualizer_core::{
-    BBox, ColorImage, Frame, InputError, Instance, Mask, PixelFormat, Segmentation,
+    BBox, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, ObjectGeometry,
+    ObjectPose, PixelFormat, PoseComparison, Segmentation,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +23,30 @@ pub enum ConvertError {
     Image {
         field: String,
         source: InputError,
+    },
+    BigEndian {
+        field: String,
+    },
+    MissingPointField {
+        field: String,
+        name: String,
+    },
+    PointFieldType {
+        field: String,
+        name: String,
+        datatype: u8,
+        count: u32,
+    },
+    PointFieldOffset {
+        field: String,
+        name: String,
+        offset: u32,
+        point_step: u32,
+    },
+    DataLength {
+        field: String,
+        expected: u64,
+        actual: usize,
     },
 }
 
@@ -119,5 +145,29 @@ pub fn segmentation(msg: &SegmentationResult) -> Result<Segmentation, ConvertErr
         request_id: msg.header.request_id.clone(),
         prompt_name: msg.prompt_name.clone(),
         instances,
+    })
+}
+
+pub fn mask_comparisons(_msg: &MaskComparisonArray) -> Result<Vec<MaskComparison>, ConvertError> {
+    Err(ConvertError::BigEndian {
+        field: String::new(),
+    })
+}
+
+pub fn object_geometries(_msg: &ObjectGeometryArray) -> Result<Vec<ObjectGeometry>, ConvertError> {
+    Err(ConvertError::BigEndian {
+        field: String::new(),
+    })
+}
+
+pub fn object_poses(_msg: &ObjectPoseArray) -> Result<Vec<ObjectPose>, ConvertError> {
+    Err(ConvertError::BigEndian {
+        field: String::new(),
+    })
+}
+
+pub fn pose_comparisons(_msg: &PoseComparisonArray) -> Result<Vec<PoseComparison>, ConvertError> {
+    Err(ConvertError::BigEndian {
+        field: String::new(),
     })
 }

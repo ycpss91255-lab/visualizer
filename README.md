@@ -278,7 +278,7 @@ visualizer 核心：把 vision 輸出（自己的輸入型別，不依賴 ROS，
 
 ### `scene`：Scene 層
 
-純函式，把輸入轉成 `LogItem`（entity path + primitive）。每個 `Primitive` 一對一對應同名的 Rerun archetype，由 `rerun_log` 負責對映；scene 只用到 rerun 的路徑跳脫（`paths`），不使用 archetype 或 `RecordingStream`。子模組依輸入分：`image`（Frame、SegmentationResult）、`comparison`（MaskComparison）、`spatial`（ObjectGeometry、ObjectPose、PoseComparison）；entity path 佈局 [暫定] 在 `paths`。
+純函式，把輸入轉成 `LogItem`（entity path + primitive）。每個 `Primitive` 一對一對應同名的 Rerun archetype，由 `rerun_log` 負責對映；scene 只用到 rerun 的路徑跳脫與解析（`paths`），不使用 archetype 或 `RecordingStream`。子模組依輸入分：`image`（Frame、SegmentationResult）、`comparison`（MaskComparison）、`spatial`（ObjectGeometry、ObjectPose、PoseComparison）；entity path 佈局 [暫定] 在 `paths`。
 
 - `Rgba`：顏色 `[r, g, b, a]`。
 - `LogItem`：要記錄什麼（`primitive`）與記錄在哪裡（`path`，Rerun entity path）。
@@ -374,7 +374,7 @@ request_id → sequence index，讓同一次請求的所有輸出共用一個時
 
 ### `rerun_log`：Rerun 對映層
 
-把 scene 的 `LogItem` 轉成 `rerun::*` archetype 並記錄到 `RecordingStream`。`rerun` 的 archetype 與 `RecordingStream` 只在這層與 `serve` 使用；scene 只用到 rerun 的路徑跳脫（見 `scene::paths`）。
+把 scene 的 `LogItem` 轉成 `rerun::*` archetype 並記錄到 `RecordingStream`。`rerun` 的 archetype 與 `RecordingStream` 只在這層與 `serve` 使用；scene 只用到 rerun 的路徑跳脫與解析（見 `scene::paths`）。
 
 - `log_items`：依序把每個 item 在它的 entity path 記成一列；遇到第一個失敗就停止。
 - `log_items_at`：同 `log_items`，但全部記在 sequence `timeline` 的同一點：`Some(i)` → 值 `i`；`None` → 這些 item 關閉該 timeline，只用 log time 記錄。Rerun 的 sequence 值是 i64，超過 `i64::MAX` 的序號實務上不會出現，飽和到 `i64::MAX`。

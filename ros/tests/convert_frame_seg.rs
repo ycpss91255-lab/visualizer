@@ -27,14 +27,8 @@ fn image(width: u32, height: u32, encoding: &str, step: u32, data: Vec<u8>) -> I
     }
 }
 
-fn depth(width: u32, height: u32) -> Image {
-    image(
-        width,
-        height,
-        "16UC1",
-        width * 2,
-        vec![0; (width * height * 2) as usize],
-    )
+fn depth() -> Image {
+    image(1, 1, "16UC1", 2, vec![0; 2])
 }
 
 fn frame_msg(color: Image) -> FrameMsg {
@@ -42,7 +36,7 @@ fn frame_msg(color: Image) -> FrameMsg {
     FrameMsg {
         header: header("req-7", 12, 500_000_000),
         color,
-        depth: depth(w, h),
+        depth: depth(),
         camera_info: CameraInfo {
             width: w,
             height: h,
@@ -368,13 +362,16 @@ fn segmentation_overflowing_mask_size_is_error() {
     let mut mask = mono_mask(1, 1, vec![0]);
     mask.width = u32::MAX;
     mask.height = u32::MAX;
+    mask.step = u32::MAX;
     let msg = seg_msg(vec![instance_msg(1, mask, roi(0, 0, 1, 1), 0.9)]);
-    let got = segmentation(&msg);
-    assert!(
-        matches!(
-            got,
-            Err(ConvertError::Image { ref field, .. }) if field == "instances[0].mask"
-        ),
-        "got {got:?}"
+    assert_eq!(
+        segmentation(&msg),
+        Err(ConvertError::Image {
+            field: "instances[0].mask".into(),
+            source: InputError::DataLength {
+                expected: u32::MAX as usize * u32::MAX as usize,
+                actual: 1,
+            },
+        })
     );
 }

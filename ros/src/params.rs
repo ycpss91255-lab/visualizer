@@ -714,4 +714,13 @@ mod tests {
             &["timeline.capacity"],
         );
     }
+
+    #[test]
+    fn non_positive_style_is_named() {
+        for key in ["style.plane_half_size", "style.axis_length"] {
+            for bad in [0.0, -0.1] {
+                assert_names(&with(key, ParamValue::Double(bad)), &[key]);
+            }
+        }
+    }
 }

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -41,6 +42,16 @@ impl Throttle {
         self.last.insert((file.to_owned(), line), now);
         true
     }
+
+    pub fn allow_record(&mut self, record: &Record, now: Instant) -> bool {
+        let file = record.file().unwrap_or(record.target());
+        let line = record.line().unwrap_or(0);
+        self.allow(file, line, now)
+    }
+}
+
+pub fn skipped(port: &str, error: &dyn Display) {
+    log::warn!("{port}: skipped message: {error}");
 }
 
 pub fn install(node: &Node) -> Result<(), SetLoggerError> {
@@ -63,13 +74,11 @@ impl Log for RosLog {
     }
 
     fn log(&self, record: &Record) {
-        let file = record.file().unwrap_or(record.target());
-        let line = record.line().unwrap_or(0);
         let allowed = self
             .throttle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .allow(file, line, Instant::now());
+            .allow_record(record, Instant::now());
         if !allowed {
             return;
         }

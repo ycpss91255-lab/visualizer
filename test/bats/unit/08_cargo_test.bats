@@ -1,11 +1,15 @@
 #!/usr/bin/env bats
 
+run_cargo_test() {
+  local manifest="$1" log="$2"
+  cargo test --workspace --locked --manifest-path "${manifest}" >"${log}" 2>&1
+}
+
 setup_file() {
   load test_helper
   local src rc=0
   src="$(rs_stage_src)"
-  cargo test --workspace --locked --manifest-path "${src}/Cargo.toml" \
-    >"${RS_WS}/cargo_test.log" 2>&1 || rc=$?
+  run_cargo_test "${src}/Cargo.toml" "${RS_WS}/cargo_test.log" || rc=$?
   echo "${rc}" >"${RS_WS}/cargo_test.status"
 }
 

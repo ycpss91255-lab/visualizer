@@ -756,6 +756,22 @@ mod tests {
     }
 
     #[test]
+    fn empty_timeline_name_is_named() {
+        assert_names(
+            &with("timeline.name", ParamValue::String(String::new())),
+            &["timeline.name"],
+        );
+    }
+
+    #[test]
+    fn valid_timeline_names_are_accepted() {
+        for name in ["req_seq", "frame nr", "時間軸"] {
+            let s = ok(&with("timeline.name", ParamValue::String(name.to_owned())));
+            assert_eq!(s.timeline.name, name);
+        }
+    }
+
+    #[test]
     fn zero_port_is_named() {
         for key in ["serve.web_port", "serve.grpc_port"] {
             assert_names(&with(key, ParamValue::Integer(0)), &[key]);

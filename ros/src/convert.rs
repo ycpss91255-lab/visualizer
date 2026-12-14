@@ -1,13 +1,19 @@
 use ros_env::builtin_interfaces::msg::Time;
-use ros_env::sensor_msgs::msg::Image;
+use ros_env::geometry_msgs::msg::Point;
+use ros_env::sensor_msgs::msg::{Image, PointCloud2};
 use ros_env::vision_interfaces::msg::{
-    Frame as FrameMsg, Instance as InstanceMsg, MaskComparisonArray, ObjectGeometryArray,
-    ObjectPoseArray, PoseComparisonArray, SegmentationResult,
+    Frame as FrameMsg, Instance as InstanceMsg, MaskComparison as MaskComparisonMsg,
+    MaskComparisonArray, ObjectGeometry as ObjectGeometryMsg, ObjectGeometryArray,
+    ObjectPose as ObjectPoseMsg, ObjectPoseArray, PoseComparison as PoseComparisonMsg,
+    PoseComparisonArray, SegmentationResult,
 };
 use visualizer_core::{
     BBox, ColorImage, Frame, InputError, Instance, Mask, MaskComparison, ObjectGeometry,
     ObjectPose, PixelFormat, PoseComparison, Segmentation,
 };
+
+const FLOAT32: u8 = 7;
+const FLOAT32_SIZE: u64 = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConvertError {
@@ -148,26 +154,174 @@ pub fn segmentation(msg: &SegmentationResult) -> Result<Segmentation, ConvertErr
     })
 }
 
-pub fn mask_comparisons(_msg: &MaskComparisonArray) -> Result<Vec<MaskComparison>, ConvertError> {
-    Err(ConvertError::BigEndian {
-        field: String::new(),
+fn xy(p: &Point) -> [f64; 2] {
+    [p.x, p.y]
+}
+
+fn xyz(p: &Point) -> [f64; 3] {
+    [p.x, p.y, p.z]
+}
+
+fn mask_comparison(request_id: &str, msg: &MaskComparisonMsg) -> MaskComparison {
+    MaskComparison {
+        request_id: request_id.into(),
+        prompt_name_a: msg.prompt_name_a.clone(),
+        instance_id_a: msg.instance_id_a,
+        prompt_name_b: msg.prompt_name_b.clone(),
+        instance_id_b: msg.instance_id_b,
+        centroid_a: xy(&msg.centroid_a),
+        centroid_b: xy(&msg.centroid_b),
+        centroid_dx: msg.centroid_dx,
+        centroid_dy: msg.centroid_dy,
+        centroid_distance: msg.centroid_distance,
+        boundary_hausdorff: msg.boundary_hausdorff,
+        boundary_gap: msg.boundary_gap,
+        non_overlap_pixels: msg.non_overlap_pixels,
+        overlap_pixels: msg.overlap_pixels,
+        a_pixels: msg.a_pixels,
+        b_pixels: msg.b_pixels,
+    }
+}
+
+pub fn mask_comparisons(msg: &MaskComparisonArray) -> Result<Vec<MaskComparison>, ConvertError> {
+    Ok(msg
+        .comparisons
+        .iter()
+        .map(|c| mask_comparison(&msg.header.request_id, c))
+        .collect())
+}
+
+fn xyz_offset(field: &str, cloud: &PointCloud2, name: &str) -> Result<usize, ConvertError> {
+    let f = cloud
+        .fields
+        .iter()
+        .find(|f| f.name == name)
+        .ok_or_else(|| ConvertError::MissingPointField {
+            field: field.into(),
+            name: name.into(),
+        })?;
+    if f.datatype != FLOAT32 || f.count != 1 {
+        return Err(ConvertError::PointFieldType {
+            field: field.into(),
+            name: name.into(),
+            datatype: f.datatype,
+            count: f.count,
+        });
+    }
+    if u64::from(f.offset) + FLOAT32_SIZE > u64::from(cloud.point_step) {
+        return Err(ConvertError::PointFieldOffset {
+            field: field.into(),
+            name: name.into(),
+            offset: f.offset,
+            point_step: cloud.point_step,
+        });
+    }
+    Ok(f.offset as usize)
+}
+
+fn read_f32(data: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
+}
+
+fn points(field: &str, cloud: &PointCloud2) -> Result<Vec<[f32; 3]>, ConvertError> {
+    if cloud.width == 0 || cloud.height == 0 {
+        return Ok(Vec::new());
+    }
+    if cloud.is_bigendian {
+        return Err(ConvertError::BigEndian {
+            field: field.into(),
+        });
+    }
+    let offsets = [
+        xyz_offset(field, cloud, "x")?,
+        xyz_offset(field, cloud, "y")?,
+        xyz_offset(field, cloud, "z")?,
+    ];
+    let row = u64::from(cloud.width) * u64::from(cloud.point_step);
+    if row != u64::from(cloud.row_step) {
+        return Err(ConvertError::Step {
+            field: field.into(),
+            expected: row,
+            actual: cloud.row_step,
+        });
+    }
+    let expected = row * u64::from(cloud.height);
+    let actual = cloud.data.len();
+    if expected != actual as u64 {
+        return Err(ConvertError::DataLength {
+            field: field.into(),
+            expected,
+            actual,
+        });
+    }
+    Ok(cloud
+        .data
+        .chunks_exact(cloud.point_step as usize)
+        .map(|p| offsets.map(|o| read_f32(p, o)))
+        .collect())
+}
+
+fn object_geometry(
+    request_id: &str,
+    index: usize,
+    msg: &ObjectGeometryMsg,
+) -> Result<ObjectGeometry, ConvertError> {
+    Ok(ObjectGeometry {
+        request_id: request_id.into(),
+        prompt_name: msg.prompt_name.clone(),
+        instance_id: msg.instance_id,
+        centroid: xyz(&msg.centroid),
+        points: points(&format!("geometries[{index}].points"), &msg.points)?,
+        plane: msg.plane.coef,
+        plane_inlier_ratio: msg.plane_inlier_ratio,
+        plane_rmse: msg.plane_rmse,
     })
 }
 
-pub fn object_geometries(_msg: &ObjectGeometryArray) -> Result<Vec<ObjectGeometry>, ConvertError> {
-    Err(ConvertError::BigEndian {
-        field: String::new(),
-    })
+pub fn object_geometries(msg: &ObjectGeometryArray) -> Result<Vec<ObjectGeometry>, ConvertError> {
+    msg.geometries
+        .iter()
+        .enumerate()
+        .map(|(index, g)| object_geometry(&msg.header.request_id, index, g))
+        .collect()
 }
 
-pub fn object_poses(_msg: &ObjectPoseArray) -> Result<Vec<ObjectPose>, ConvertError> {
-    Err(ConvertError::BigEndian {
-        field: String::new(),
-    })
+fn object_pose(request_id: &str, msg: &ObjectPoseMsg) -> ObjectPose {
+    let q = &msg.pose.orientation;
+    ObjectPose {
+        request_id: request_id.into(),
+        prompt_name: msg.prompt_name.clone(),
+        instance_id: msg.instance_id,
+        position: xyz(&msg.pose.position),
+        orientation: [q.x, q.y, q.z, q.w],
+        normal: [msg.normal.x, msg.normal.y, msg.normal.z],
+    }
 }
 
-pub fn pose_comparisons(_msg: &PoseComparisonArray) -> Result<Vec<PoseComparison>, ConvertError> {
-    Err(ConvertError::BigEndian {
-        field: String::new(),
-    })
+pub fn object_poses(msg: &ObjectPoseArray) -> Result<Vec<ObjectPose>, ConvertError> {
+    Ok(msg
+        .poses
+        .iter()
+        .map(|p| object_pose(&msg.header.request_id, p))
+        .collect())
+}
+
+fn pose_comparison(request_id: &str, msg: &PoseComparisonMsg) -> PoseComparison {
+    PoseComparison {
+        request_id: request_id.into(),
+        prompt_name: msg.prompt_name.clone(),
+        instance_id: msg.instance_id,
+        dx: msg.dx,
+        dy: msg.dy,
+        dz: msg.dz,
+        distance: msg.distance,
+    }
+}
+
+pub fn pose_comparisons(msg: &PoseComparisonArray) -> Result<Vec<PoseComparison>, ConvertError> {
+    Ok(msg
+        .comparisons
+        .iter()
+        .map(|c| pose_comparison(&msg.header.request_id, c))
+        .collect())
 }

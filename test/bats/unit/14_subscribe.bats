@@ -87,13 +87,13 @@ stop_node() {
 }
 
 subscription_count() {
-  ros2 topic info --no-daemon --spin-time 2 "$1" 2>/dev/null |
+  timeout --kill-after=2 10 ros2 topic info --no-daemon --spin-time 2 "$1" 2>/dev/null |
     sed -n 's/^Subscription count: \([0-9]*\)$/\1/p'
 }
 
 wait_subscribed() {
-  local topic="$1" count=""
-  for _ in $(seq 1 10); do
+  local topic="$1" count="" deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     count="$(subscription_count "${topic}")"
     [[ -n "${count}" && "${count}" -ge 1 ]] && { echo "${topic}: ${count} subscription(s)"; return 0; }
     sleep 1

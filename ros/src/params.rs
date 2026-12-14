@@ -187,8 +187,8 @@ pub fn settings(params: &ParamMap, started_at: SystemTime) -> Result<Settings, P
     };
 
     let style = Style3D {
-        plane_half_size: double(params, "style.plane_half_size")? as f32,
-        axis_length: double(params, "style.axis_length")? as f32,
+        plane_half_size: length(params, "style.plane_half_size")?,
+        axis_length: length(params, "style.axis_length")?,
     };
 
     Ok(Settings {
@@ -235,6 +235,18 @@ fn double(params: &ParamMap, name: &str) -> Result<f64, ParamError> {
     match lookup(params, name)? {
         ParamValue::Double(v) => Ok(*v),
         other => Err(wrong_type(name, "a double", other)),
+    }
+}
+
+fn length(params: &ParamMap, name: &str) -> Result<f32, ParamError> {
+    let value = double(params, name)? as f32;
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(ParamError::at(
+            name,
+            format!("must be finite and > 0, got {value}"),
+        ))
     }
 }
 

@@ -24,11 +24,11 @@ viz_teardown() {
 }
 
 viz_share() {
-  ros2 pkg prefix --share node_ros 2>/dev/null ||
+  timeout --kill-after=5 60 ros2 pkg prefix --share node_ros 2>/dev/null ||
     { echo "node_ros is not installed (VIZ_SETUP=${VIZ_SETUP})"; return 1; }
 }
 
-viz_start() {
+start_node() {
   setsid timeout --signal=INT --kill-after=5 120 "$@" >"${NODE_LOG}" 2>&1 3>&- &
   NODE_PID=$!
 }

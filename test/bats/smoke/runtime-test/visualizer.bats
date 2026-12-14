@@ -23,7 +23,7 @@ teardown() {
 @test "runtime：ros2 run 直接啟動 visualizer，開出 Rerun web 與 gRPC port" {
   local share
   share="$(viz_share)" || { echo "${share}"; return 1; }
-  viz_start ros2 run node_ros visualizer --ros-args --params-file "${share}/config/visualizer.param.yaml"
+  start_node ros2 run node_ros visualizer --ros-args --params-file "${share}/config/visualizer.param.yaml"
   wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
 }
 
@@ -33,13 +33,13 @@ teardown() {
   for p in "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"; do
     ! port_open "${p}" || { echo "port ${p} is already open before launch"; return 1; }
   done
-  viz_start ros2 launch node_ros visualizer.launch.xml
+  start_node ros2 launch node_ros visualizer.launch.xml
   wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
 }
 
 @test "runtime：node_ros 的執行檔用 ldd 找得到所有共享函式庫" {
   local exe n=0
-  for exe in "$(ros2 pkg prefix node_ros)"/lib/node_ros/*; do
+  for exe in "$(timeout --kill-after=5 60 ros2 pkg prefix node_ros)"/lib/node_ros/*; do
     n=$((n + 1))
     run ldd "${exe}"
     echo "${exe}: ${output}"

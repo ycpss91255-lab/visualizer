@@ -163,12 +163,15 @@ pub fn settings(params: &ParamMap, started_at: SystemTime) -> Result<Settings, P
     };
 
     let capacity_value = integer(params, "timeline.capacity")?;
-    let capacity = usize::try_from(capacity_value).map_err(|_| {
-        ParamError::at(
-            "timeline.capacity",
-            format!("must not be negative, got {capacity_value}"),
-        )
-    })?;
+    let capacity = usize::try_from(capacity_value)
+        .ok()
+        .filter(|c| *c >= 1)
+        .ok_or_else(|| {
+            ParamError::at(
+                "timeline.capacity",
+                format!("must be >= 1, got {capacity_value}"),
+            )
+        })?;
     let timeline = TimelineConfig {
         name: string(params, "timeline.name")?,
         capacity,
@@ -253,7 +256,9 @@ fn length(params: &ParamMap, name: &str) -> Result<f32, ParamError> {
 fn port(params: &ParamMap, name: &str) -> Result<u16, ParamError> {
     let value = integer(params, name)?;
     u16::try_from(value)
-        .map_err(|_| ParamError::at(name, format!("must be in 0..=65535, got {value}")))
+        .ok()
+        .filter(|p| *p >= 1)
+        .ok_or_else(|| ParamError::at(name, format!("must be in 1..=65535, got {value}")))
 }
 
 fn record_file_name(started_at: SystemTime) -> String {

@@ -14,6 +14,16 @@ setup() {
   LOG="${RS_WS}/cargo_test.log"
 }
 
+every_test_file_ran() {
+  local dir="$1" log="$2" f name missing=""
+  for f in "${dir}"/*.rs; do
+    [ -e "${f}" ] || { echo "no test files in ${dir}"; return 1; }
+    name="$(basename "${f}")"
+    grep -qE "^ *Running tests/${name} " "${log}" || missing+=" ${name}"
+  done
+  [ -z "${missing}" ] || { echo "not run:${missing}"; grep -E '^ *Running ' "${log}"; return 1; }
+}
+
 @test "cargo test --workspace --locked passes (offline)" {
   local rc
   rc="$(cat "${RS_WS}/cargo_test.status")"
@@ -41,6 +51,23 @@ setup() {
     grep -qE "^ *Running tests/${name} " "${LOG}" || missing+=" ${name}"
   done
   [ -z "${missing}" ] || { echo "not run:${missing}"; grep -E '^ *Running ' "${LOG}"; false; }
+}
+
+@test "cargo test ran every ros integration test file (ros/tests/*.rs)" {
+  every_test_file_ran "${RS_SRC}/ros/tests" "${LOG}"
+}
+
+@test "every_test_file_ran 自我檢查：log 少一個 ros/tests 檔的 Running 行時失敗並列出該檔" {
+  local f first fake
+  for f in "${RS_SRC}"/ros/tests/*.rs; do first="$(basename "${f}")"; break; done
+  [ -n "${first}" ]
+  fake="${BATS_TEST_TMPDIR}/cargo_test_missing_one.log"
+  grep -vE "^ *Running tests/${first} " "${LOG}" >"${fake}"
+  run every_test_file_ran "${RS_SRC}/ros/tests" "${LOG}"
+  [ "${status}" -eq 0 ]
+  run every_test_file_ran "${RS_SRC}/ros/tests" "${fake}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"not run: ${first}"* ]]
 }
 
 @test "cargo test 跑了 visualizer_core 的全部測試：每個測試執行檔 0 failed，passed 合計不少於 core 的 #[test] 數" {

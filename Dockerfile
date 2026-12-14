@@ -140,6 +140,19 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install
     rm -rf /var/lib/apt/lists/* && \
     dpkg-query -W > /usr/local/share/base/packages.txt
 
+RUN vi_src=/tmp/vision_interfaces && \
+    git clone --branch v0.1.0 --depth 1 \
+        https://github.com/ycpss91255-lab/vision_interfaces.git "${vi_src}" && \
+    test "$(git -C "${vi_src}" rev-parse HEAD)" = ce678b05dd4c97e0e4b044ed746294329b6420c0 && \
+    set +u && . "/opt/ros/${ROS_DISTRO}/setup.bash" && set -u && \
+    cmake -S "${vi_src}" -B "${vi_src}/build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="/opt/ros/${ROS_DISTRO}" \
+        -DBUILD_TESTING=OFF && \
+    cmake --build "${vi_src}/build" -j "$(nproc)" && \
+    cmake --install "${vi_src}/build" && \
+    rm -rf "${vi_src}"
+
 FROM devel-base AS devel
 
 ARG USER="${USER_NAME}"

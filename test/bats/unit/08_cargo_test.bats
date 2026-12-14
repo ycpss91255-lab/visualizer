@@ -93,3 +93,18 @@ every_test_file_ran() {
   [ "${want}" -gt 0 ]
   [ "${got}" -ge "${want}" ]
 }
+
+@test "run_cargo_test：fixture 裡一個測試檔失敗時，其他測試檔仍有執行，結束碼仍非 0" {
+  local src fixture log
+  src="$(rs_stage_src)"
+  fixture="${src}/test/fixtures/cargo_partial_fail"
+  log="${BATS_TEST_TMPDIR}/cargo_partial_fail.log"
+  run run_cargo_test "${fixture}/Cargo.toml" "${log}"
+  echo "exit=${status}"
+  [ "${status}" -ne 0 ]
+  grep -qE '^ *Running tests/a_fails\.rs ' "${log}"
+  grep -qE '^test result: FAILED\. 0 passed; 1 failed;' "${log}"
+  run every_test_file_ran "${fixture}/tests" "${log}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+}

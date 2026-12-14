@@ -751,6 +751,34 @@ mod tests {
     }
 
     #[test]
+    fn zero_port_is_named() {
+        for key in ["serve.web_port", "serve.grpc_port"] {
+            assert_names(&with(key, ParamValue::Integer(0)), &[key]);
+        }
+    }
+
+    #[test]
+    fn zero_timeline_capacity_is_named() {
+        assert_names(
+            &with("timeline.capacity", ParamValue::Integer(0)),
+            &["timeline.capacity"],
+        );
+    }
+
+    #[test]
+    fn range_bounds_are_accepted() {
+        let mut m = example();
+        m.insert("serve.web_port".into(), ParamValue::Integer(1));
+        m.insert("serve.grpc_port".into(), ParamValue::Integer(65_535));
+        m.insert("timeline.capacity".into(), ParamValue::Integer(1));
+        let s = ok(&m);
+        assert_eq!(
+            (s.serve.web_port, s.serve.grpc_port, s.timeline.capacity),
+            (1, 65_535, 1)
+        );
+    }
+
+    #[test]
     fn non_positive_style_is_named() {
         for key in ["style.plane_half_size", "style.axis_length"] {
             for bad in [0.0, -0.1] {

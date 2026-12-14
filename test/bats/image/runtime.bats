@@ -23,3 +23,15 @@ setup_file() {
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
 }
+
+@test "runtime 映像內沒有原始碼：ROS 介面綁定以外沒有 Cargo.toml、*.rs，也沒有本 repo 的 crate" {
+  # shellcheck disable=SC2016
+  run rs_in "${RUNTIME_TAG}" -- '
+    find / -xdev -path "/opt/ros/${ROS_DISTRO}/share/*/rust" -prune -o \( -name Cargo.toml -o -name "*.rs" \) -print 2>/dev/null | head -n 20
+    find / -xdev -name Cargo.toml -print0 2>/dev/null |
+      xargs -0 -r grep -lE "^name = \"(node_ros|visualizer_core)\"" 2>/dev/null | head -n 20
+    true'
+  echo "${output:-<no source files>}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+}

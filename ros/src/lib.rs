@@ -8,3 +8,4 @@ pub mod qos;
 pub mod ready;
 pub mod shutdown;
 pub mod topics;
+pub mod wiring;

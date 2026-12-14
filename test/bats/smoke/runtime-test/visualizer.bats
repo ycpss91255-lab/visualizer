@@ -29,6 +29,10 @@ teardown() {
 
 @test "runtime：ros2 launch 啟動 visualizer，開出 Rerun web 與 gRPC port" {
   viz_share >/dev/null || { viz_share; return 1; }
+  local p
+  for p in "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"; do
+    ! port_open "${p}" || { echo "port ${p} is already open before launch"; return 1; }
+  done
   viz_start ros2 launch node_ros visualizer.launch.xml
   wait_ports "${VIZ_WEB_PORT}" "${VIZ_GRPC_PORT}"
 }

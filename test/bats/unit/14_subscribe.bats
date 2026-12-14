@@ -87,13 +87,13 @@ stop_node() {
 }
 
 subscription_count() {
-  ros2 topic info --no-daemon --spin-time 2 "$1" 2>/dev/null |
+  timeout --kill-after=2 10 ros2 topic info --no-daemon --spin-time 2 "$1" 2>/dev/null |
     sed -n 's/^Subscription count: \([0-9]*\)$/\1/p'
 }
 
 wait_subscribed() {
-  local topic="$1" count=""
-  for _ in $(seq 1 10); do
+  local topic="$1" count="" deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     count="$(subscription_count "${topic}")"
     [[ -n "${count}" && "${count}" -ge 1 ]] && { echo "${topic}: ${count} subscription(s)"; return 0; }
     sleep 1
@@ -134,8 +134,12 @@ wait_subscribed() {
 }
 
 @test "self-check: subscription_count reads the count from ros2 topic info" {
-  local got
-  got="$(ros2() { printf 'Type: x/msg/Y\nPublisher count: 0\nSubscription count: 3\n'; }; subscription_count /a)"
+  local got fake_bin="${BATS_TEST_TMPDIR}/fake_bin"
+  mkdir -p "${fake_bin}"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    "printf 'Type: x/msg/Y\\nPublisher count: 0\\nSubscription count: 3\\n'" >"${fake_bin}/ros2"
+  chmod +x "${fake_bin}/ros2"
+  got="$(PATH="${fake_bin}:${PATH}" subscription_count /a)"
   echo "got=[${got}]"
   [ "${got}" = "3" ]
 }

@@ -126,7 +126,7 @@ impl Pipeline {
         let items = match items(&mut self.wiring, msg) {
             Ok(items) => items,
             Err(e) => {
-                log::warn!("{port}: skipped message: {e}");
+                node_ros::logging::skipped(port, &e);
                 return;
             }
         };

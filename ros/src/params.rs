@@ -172,10 +172,11 @@ pub fn settings(params: &ParamMap, started_at: SystemTime) -> Result<Settings, P
                 format!("must be >= 1, got {capacity_value}"),
             )
         })?;
-    let timeline = TimelineConfig {
-        name: string(params, "timeline.name")?,
-        capacity,
-    };
+    let name = string(params, "timeline.name")?;
+    if name.is_empty() {
+        return Err(ParamError::at("timeline.name", "must not be empty"));
+    }
+    let timeline = TimelineConfig { name, capacity };
 
     let show = ShowConfig {
         image: boolean(params, "show.image")?,
@@ -753,6 +754,22 @@ mod tests {
             &with("timeline.capacity", ParamValue::Integer(-1)),
             &["timeline.capacity"],
         );
+    }
+
+    #[test]
+    fn empty_timeline_name_is_named() {
+        assert_names(
+            &with("timeline.name", ParamValue::String(String::new())),
+            &["timeline.name"],
+        );
+    }
+
+    #[test]
+    fn valid_timeline_names_are_accepted() {
+        for name in ["req_seq", "frame nr", "時間軸"] {
+            let s = ok(&with("timeline.name", ParamValue::String(name.to_owned())));
+            assert_eq!(s.timeline.name, name);
+        }
     }
 
     #[test]

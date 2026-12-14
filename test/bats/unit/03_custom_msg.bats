@@ -11,7 +11,7 @@ setup() {
 }
 
 @test "rosidl_generator_rs is installed in the image" {
-  run ros2 pkg prefix rosidl_generator_rs
+  run timeout --kill-after=5 60 ros2 pkg prefix rosidl_generator_rs
   echo "${output}"
   [ "${status}" -eq 0 ]
 }
@@ -22,6 +22,16 @@ setup() {
   echo "${output}"
   [ "${status}" -eq 0 ]
   grep -E '^rs_fixture_consumer[[:space:]].*\(ament_cargo\)' <<<"${output}"
+}
+
+@test "colcon 在 test/fixtures 下列出的套件不包含 cargo_partial_fail" {
+  run env COLCON_LOG_PATH="${RS_WS}/colcon_list_log" \
+    colcon list --base-paths "${RS_FIXTURES}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  if grep -E '(^|[[:space:]/])cargo_partial_fail([[:space:]/]|$)' <<<"${output}"; then
+    false
+  fi
 }
 
 @test "colcon build of the fixture packages exits 0 and builds both" {

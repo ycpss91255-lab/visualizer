@@ -18,7 +18,7 @@ teardown() {
 
 @test "colcon builds the repo: ROS package node_ros with executable visualizer" {
   require_build
-  run ros2 pkg executables node_ros
+  run timeout --kill-after=5 60 ros2 pkg executables node_ros
   echo "${output}"
   [ "${status}" -eq 0 ]
   grep -qx 'node_ros visualizer' <<<"${output}"
@@ -26,7 +26,7 @@ teardown() {
 
 @test "the template's example node ros_node is gone" {
   require_build
-  run ros2 pkg executables node_ros
+  run timeout --kill-after=5 60 ros2 pkg executables node_ros
   echo "${output}"
   [ "${status}" -eq 0 ]
   ! grep -qx 'node_ros ros_node' <<<"${output}"

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ pub const THROTTLE_PERIOD: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub struct Throttle {
     period: Duration,
-    last: HashMap<(String, u32), Instant>,
+    last: HashMap<(String, u32, String), Instant>,
 }
 
 impl Throttle {
@@ -31,16 +32,30 @@ impl Throttle {
     }
 
     pub fn allow(&mut self, file: &str, line: u32, now: Instant) -> bool {
-        if let Some(last) = self.last.get_mut(&(file.to_owned(), line)) {
+        self.allow_key((file.to_owned(), line, String::new()), now)
+    }
+
+    pub fn allow_record(&mut self, record: &Record, now: Instant) -> bool {
+        let file = record.file().unwrap_or_default();
+        let line = record.line().unwrap_or(0);
+        self.allow_key((file.to_owned(), line, record.target().to_owned()), now)
+    }
+
+    fn allow_key(&mut self, key: (String, u32, String), now: Instant) -> bool {
+        if let Some(last) = self.last.get_mut(&key) {
             if now.saturating_duration_since(*last) < self.period {
                 return false;
             }
             *last = now;
             return true;
         }
-        self.last.insert((file.to_owned(), line), now);
+        self.last.insert(key, now);
         true
     }
+}
+
+pub fn skipped(port: &str, error: &dyn Display) {
+    log::warn!(target: port, "{port}: skipped message: {error}");
 }
 
 pub fn install(node: &Node) -> Result<(), SetLoggerError> {
@@ -63,13 +78,11 @@ impl Log for RosLog {
     }
 
     fn log(&self, record: &Record) {
-        let file = record.file().unwrap_or(record.target());
-        let line = record.line().unwrap_or(0);
         let allowed = self
             .throttle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .allow(file, line, Instant::now());
+            .allow_record(record, Instant::now());
         if !allowed {
             return;
         }

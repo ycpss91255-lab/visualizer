@@ -353,7 +353,7 @@ scene 層用的最小 f64 三維向量／四元數函式，不依賴外部 crate
 - `label_text(prompt_name, id, confidence)`：`object_text` 後接 `fixed_text(confidence, 2)`，例 `cup #3 0.87`；`prompt_name` 為空 → `"#{id} {confidence:.2}"`；信心值非有限 → `?`；有限值不 clamp。
 - `px_text`：`"{value:.1} px"`，非有限 → `"? px"`；`metres_text`：`"{value:.3} m"`，非有限 → `"? m"`。
 - `fixed_text`：`decimals` 位小數，非有限 → `?`；四捨五入後為 0 的值不帶負號（`-0.00001` → `0.0`）。
-- `Style3D`：3D 顯示大小（公尺），沒有 `Default`，值來自參數（預設值見「參數與暫定預設值」）。`plane_half_size` 是平面外框邊長的一半，`axis_length` 是姿態軸與平面法向箭頭的長度。`validate()`：兩欄都必須是有限且 > 0，否則 `StyleError` 指出第一個不合格的欄位。
+- `Style3D`：3D 顯示大小（公尺），沒有 `Default`，值來自參數（預設值見「參數與暫定預設值」）。`plane_half_size` 是平面外框邊長的一半，`axis_length` 是姿態軸、平面法向箭頭與姿態 `normal` 箭頭的長度。`validate()`：兩欄都必須是有限且 > 0，否則 `StyleError` 指出第一個不合格的欄位。
 
 ### `show`：顯示開關 [暫定]
 

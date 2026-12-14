@@ -277,7 +277,16 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG RUNTIME_IMAGE
 ARG RUNTIME_IMAGE_DIGEST=""
 
-RUN mkdir -p /usr/local/share/base && \
+COPY --chmod=0755 .base/dist/script/docker/build/apt-retry.sh /usr/local/libexec/base/apt-retry.sh
+COPY .base/dist/script/docker/build/80-base-retries /etc/apt/apt.conf.d/80-base-retries
+
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        "ros-${ROS_DISTRO}-tf2-msgs" \
+        "ros-${ROS_DISTRO}-rosbag2-interfaces" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /usr/local/share/base && \
     _ref_digest=""; \
     case "${RUNTIME_IMAGE}" in \
       *@sha256:*) _ref_digest="sha256:${RUNTIME_IMAGE##*@sha256:}" ;; \

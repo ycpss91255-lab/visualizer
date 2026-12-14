@@ -17,14 +17,6 @@ use ros_env::vision_interfaces::msg::{
 };
 
 const NODE_NAME: &str = "visualizer";
-const INPUT_PORTS: [&str; 6] = [
-    "frame",
-    "segmentation",
-    "mask_comparisons",
-    "object_geometries",
-    "object_poses",
-    "pose_comparisons",
-];
 
 fn main() -> ExitCode {
     match run() {
@@ -44,15 +36,12 @@ fn run() -> Result<(), Box<dyn Error>> {
     node_ros::logging::install(&node)?;
     let mut readiness = node_ros::ready::Readiness::begin(&node)?;
 
-    let inputs = INPUT_PORTS
-        .iter()
-        .map(|port| -> Result<_, Box<dyn Error>> {
-            Ok((
-                node_ros::topics::input(&node, port)?,
-                node_ros::qos::input(&node, port)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let frame = input(&node, "frame")?;
+    let segmentation = input(&node, "segmentation")?;
+    let mask_comparisons = input(&node, "mask_comparisons")?;
+    let object_geometries = input(&node, "object_geometries")?;
+    let object_poses = input(&node, "object_poses")?;
+    let pose_comparisons = input(&node, "pose_comparisons")?;
     let (_declared, params) = node_ros::params::declare(&node)?;
     let settings = node_ros::params::settings(&params, std::time::SystemTime::now())?;
 
@@ -63,50 +52,45 @@ fn run() -> Result<(), Box<dyn Error>> {
         timeline: RequestTimeline::new(settings.timeline.capacity)?,
         timeline_name: settings.timeline.name,
     }));
-    let [frame, segmentation, mask_comparisons, object_geometries, object_poses, pose_comparisons] =
-        inputs.as_slice()
-    else {
-        unreachable!()
-    };
     let _subscriptions = (
         subscribe::<Frame>(
             &node,
-            frame,
+            &frame,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.frame(m),
         )?,
         subscribe::<SegmentationResult>(
             &node,
-            segmentation,
+            &segmentation,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.segmentation(m),
         )?,
         subscribe::<MaskComparisonArray>(
             &node,
-            mask_comparisons,
+            &mask_comparisons,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.mask_comparisons(m),
         )?,
         subscribe::<ObjectGeometryArray>(
             &node,
-            object_geometries,
+            &object_geometries,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.object_geometries(m),
         )?,
         subscribe::<ObjectPoseArray>(
             &node,
-            object_poses,
+            &object_poses,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.object_poses(m),
         )?,
         subscribe::<PoseComparisonArray>(
             &node,
-            pose_comparisons,
+            &pose_comparisons,
             &pipeline,
             |m| &m.header.request_id,
             |w, m| w.pose_comparisons(m),
@@ -153,6 +137,13 @@ impl Pipeline {
             log::warn!("{port}: {e}");
         }
     }
+}
+
+fn input(node: &Node, port: &str) -> Result<(Topic, PortQos), Box<dyn Error>> {
+    Ok((
+        node_ros::topics::input(node, port)?,
+        node_ros::qos::input(node, port)?,
+    ))
 }
 
 fn lock(pipeline: &Mutex<Pipeline>) -> std::sync::MutexGuard<'_, Pipeline> {

@@ -595,3 +595,110 @@ fn prompt_names_are_read_back_from_rerun_as_one_part() {
         .collect();
     assert_eq!(logged, expected);
 }
+
+fn request_items(id: &str, count: usize) -> Vec<LogItem> {
+    let mut frame = frame();
+    frame.request_id = id.into();
+    let mut seg = segmentation();
+    seg.request_id = id.into();
+    seg.instances.truncate(count);
+    let mut items = frame_items(ROOT, &frame);
+    items.extend(segmentation_items(ROOT, &seg));
+    let style = Style3D {
+        plane_half_size: 0.5,
+        axis_length: 0.2,
+    };
+    for instance in seg.instances {
+        let geometry = ObjectGeometry {
+            request_id: id.into(),
+            prompt_name: seg.prompt_name.clone(),
+            instance_id: instance.instance_id,
+            centroid: [0.0, 0.0, 1.0],
+            points: vec![[0.0, 0.0, 1.0]],
+            plane: [0.0, 0.0, -1.0, 1.0],
+            plane_inlier_ratio: 1.0,
+            plane_rmse: 0.0,
+        };
+        let pose = ObjectPose {
+            request_id: id.into(),
+            prompt_name: seg.prompt_name.clone(),
+            instance_id: instance.instance_id,
+            position: geometry.centroid,
+            orientation: [0.0, 0.0, 0.0, 1.0],
+            normal: [0.0, 0.0, -1.0],
+        };
+        items.extend(geometry_items("scene", &[geometry], &style));
+        items.extend(pose_items("scene", &[pose], &style));
+    }
+    items
+}
+
+fn assert_latest_request(count: usize) {
+    use rerun::external::{re_chunk_store::LatestAtQuery, re_entity_db::EntityDb};
+    use visualizer_core::timeline::RequestTimeline;
+
+    let (rec, storage) = memory_recording();
+    let mut timeline = RequestTimeline::new(4).unwrap();
+    let first = request_items("r1", 2);
+    let second = request_items("r2", count);
+    for (id, items) in [("r1", &first), ("r2", &second)] {
+        let (index, is_new) = timeline.index_with_status(id).unwrap();
+        assert!(is_new);
+        visualizer_core::rerun_log::clear_recursive_at(&rec, "request", index, &[ROOT, "scene"])
+            .unwrap();
+        log_items_at(&rec, "request", Some(index), items).unwrap();
+    }
+
+    let messages = storage.take();
+    let store_id = messages
+        .iter()
+        .find_map(|msg| match msg {
+            LogMsg::ArrowMsg(id, _) => Some(id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let mut db = EntityDb::new(store_id);
+    let mut components = std::collections::BTreeMap::new();
+    for msg in &messages {
+        db.add_log_msg(msg).unwrap();
+        if let LogMsg::ArrowMsg(_, arrow) = msg {
+            let chunk = Chunk::from_arrow_msg(arrow).unwrap();
+            for descriptor in chunk.component_descriptors() {
+                if descriptor.component != rerun::Clear::descriptor_is_recursive().component {
+                    components
+                        .entry(chunk.entity_path().clone())
+                        .or_insert_with(BTreeSet::new)
+                        .insert(descriptor.component);
+                }
+            }
+        }
+    }
+
+    let name = rerun::TimelineName::try_new("request").unwrap();
+    for (index, items) in [(0, &first), (1, &second)] {
+        let query = LatestAtQuery::new(name, index);
+        for item in &first {
+            let path = EntityPath::from(item.path.as_str());
+            let expected = items.iter().any(|i| i.path == item.path);
+            for &component in &components[&path] {
+                let result = db.latest_at(&query, &path, [component]);
+                let time = (!result.is_empty()).then(|| result.max_index().0.as_i64());
+                assert_eq!(
+                    time,
+                    expected.then_some(index),
+                    "{path} {component} at {index}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn latest_at_one_instance_hides_the_removed_instance() {
+    assert_latest_request(1);
+}
+
+#[test]
+fn latest_at_zero_instances_keeps_only_the_new_frame() {
+    assert_latest_request(0);
+}

@@ -2170,6 +2170,7 @@ dependencies = [
  "libc",
  "log",
  "rclrs",
+ "rerun",
  "ros-env",
  "visualizer_core",
 ]

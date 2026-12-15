@@ -24,3 +24,6 @@ path = "src/bin/node_ready.rs"
 
 [package.metadata.ros]
 install_to_share = ["share/config", "../schema", "../launch"]
+
+[dev-dependencies]
+rerun = { version = "=0.45.0", default-features = false, features = ["sdk"] }

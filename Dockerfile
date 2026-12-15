@@ -1,5 +1,8 @@
 ARG BASE_IMAGE="ubuntu:24.04"
 ARG TEST_TOOLS_IMAGE
+ARG RUNTIME_IMAGE="ros:humble-ros-core"
+ARG VISION_INTERFACES_REF="v0.1.0"
+ARG VISION_INTERFACES_COMMIT="ce678b05dd4c97e0e4b044ed746294329b6420c0"
 
 # hadolint ignore=DL3006
 FROM ${BASE_IMAGE} AS sys
@@ -140,10 +143,12 @@ RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install
     rm -rf /var/lib/apt/lists/* && \
     dpkg-query -W > /usr/local/share/base/packages.txt
 
+ARG VISION_INTERFACES_REF
+ARG VISION_INTERFACES_COMMIT
 RUN vi_src=/tmp/vision_interfaces && \
-    git clone --branch v0.1.0 --depth 1 \
+    git clone --branch "${VISION_INTERFACES_REF}" --depth 1 \
         https://github.com/ycpss91255-lab/vision_interfaces.git "${vi_src}" && \
-    test "$(git -C "${vi_src}" rev-parse HEAD)" = ce678b05dd4c97e0e4b044ed746294329b6420c0 && \
+    test "$(git -C "${vi_src}" rev-parse HEAD)" = "${VISION_INTERFACES_COMMIT}" && \
     set +u && . "/opt/ros/${ROS_DISTRO}/setup.bash" && set -u && \
     cmake -S "${vi_src}" -B "${vi_src}/build" \
         -DCMAKE_BUILD_TYPE=Release \
@@ -236,5 +241,95 @@ COPY test/bats/smoke/devel-test/            /smoke_test/
 
 ARG USER
 USER "${USER}"
+
+RUN bats /smoke_test/
+
+FROM devel-base AS builder
+
+ARG VISION_INTERFACES_REF
+ARG VISION_INTERFACES_COMMIT
+
+SHELL ["/bin/bash", "-x", "-euo", "pipefail", "-c"]
+
+WORKDIR /build_ws
+
+COPY Cargo.toml Cargo.lock src/visualizer/
+COPY core/ src/visualizer/core/
+COPY ros/ src/visualizer/ros/
+COPY launch/ src/visualizer/launch/
+COPY schema/ src/visualizer/schema/
+COPY config/ src/visualizer/config/
+
+RUN git clone --branch "${VISION_INTERFACES_REF}" --depth 1 \
+        https://github.com/ycpss91255-lab/vision_interfaces.git src/vision_interfaces && \
+    test "$(git -C src/vision_interfaces rev-parse HEAD)" = "${VISION_INTERFACES_COMMIT}" && \
+    set +u && . "/opt/ros/${ROS_DISTRO}/setup.bash" && set -u && \
+    colcon build --base-paths src --packages-up-to node_ros \
+        --install-base /build_ws/install --merge-install \
+        --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release \
+        --cargo-args --release && \
+    find /build_ws/install/share -mindepth 2 -maxdepth 2 -type d -name rust -exec rm -rf {} +
+
+# hadolint ignore=DL3006
+FROM ${RUNTIME_IMAGE} AS runtime-base
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG RUNTIME_IMAGE
+ARG RUNTIME_IMAGE_DIGEST=""
+
+COPY --chmod=0755 .base/dist/script/docker/build/apt-retry.sh /usr/local/libexec/base/apt-retry.sh
+COPY .base/dist/script/docker/build/80-base-retries /etc/apt/apt.conf.d/80-base-retries
+
+RUN /usr/local/libexec/base/apt-retry.sh 4 15 -- apt-get install -y --no-install-recommends \
+        "ros-${ROS_DISTRO}-tf2-msgs" \
+        "ros-${ROS_DISTRO}-rosbag2-interfaces" \
+        && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /usr/local/share/base && \
+    _ref_digest=""; \
+    case "${RUNTIME_IMAGE}" in \
+      *@sha256:*) _ref_digest="sha256:${RUNTIME_IMAGE##*@sha256:}" ;; \
+    esac; \
+    { \
+      echo "base_image_ref=${RUNTIME_IMAGE}"; \
+      if [ -n "${_ref_digest}" ]; then \
+        echo "base_image_pin=digest"; \
+      else \
+        echo "base_image_pin=none"; \
+      fi; \
+      echo "base_image_digest=${RUNTIME_IMAGE_DIGEST}"; \
+      sed -n 's/^PRETTY_NAME=/base_os=/p' /etc/os-release; \
+    } > /usr/local/share/base/base-image.env && \
+    dpkg-query -W > /usr/local/share/base/packages.txt
+
+LABEL org.opencontainers.image.base.name="${RUNTIME_IMAGE}" \
+      org.opencontainers.image.base.digest="${RUNTIME_IMAGE_DIGEST}"
+
+FROM runtime-base AS runtime
+
+COPY --from=builder /build_ws/install /opt/app/install
+COPY --chmod=0755 script/entrypoint.sh /entrypoint.sh
+COPY --chmod=0755 .base/dist/script/docker/runtime/ /usr/local/lib/base/
+
+ENTRYPOINT ["/usr/local/lib/base/entrypoint.sh"]
+CMD ["ros2", "launch", "node_ros", "visualizer.launch.xml"]
+
+FROM runtime AS runtime-test
+
+COPY .base/dist/test/bats/smoke/smoke.sh /usr/local/lib/base/smoke.sh
+ARG RUNTIME_SMOKE_CMD='source /opt/app/install/setup.bash && bash --version && bash /usr/local/lib/base/smoke.sh /usr/local/lib /opt/ros/${ROS_DISTRO}/lib /opt/app/install/lib'
+RUN bash -c "${RUNTIME_SMOKE_CMD}"
+
+COPY --from=test-tools-stage /opt/bats /opt/bats
+COPY --from=test-tools-stage /usr/lib/bats /usr/lib/bats
+RUN ln -sf /opt/bats/bin/bats /usr/local/bin/bats
+
+ENV BATS_LIB_PATH="/usr/lib/bats"
+
+COPY .base/dist/test/bats/smoke/shared/       /smoke_test/
+COPY .base/dist/test/bats/smoke/runtime-test/ /smoke_test/
+COPY test/bats/smoke/shared/                  /smoke_test/
+COPY test/bats/smoke/runtime-test/            /smoke_test/
 
 RUN bats /smoke_test/

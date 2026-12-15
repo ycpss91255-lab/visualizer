@@ -485,3 +485,98 @@ fn cache_appends_poses_of_same_request_across_inserts() {
         )
     );
 }
+
+fn assert_request_rows(requests: &[(&str, Option<i64>, bool)]) {
+    use rerun::components::ClearIsRecursive;
+    use rerun::log::{Chunk, LogMsg};
+    use rerun::{Clear, EntityPath, RecordingStreamBuilder, TimelineName};
+    use visualizer_core::timeline::RequestTimeline;
+
+    let (rec, storage) = RecordingStreamBuilder::new("wiring_test")
+        .send_properties(false)
+        .memory()
+        .unwrap();
+    let wiring = wiring(4);
+    let mut timeline = RequestTimeline::new(4).unwrap();
+    let name = TimelineName::try_new("request").unwrap();
+    for &(id, index, new) in requests {
+        let mut msg = seg_msg(mono_mask());
+        msg.header = header(id);
+        let items = wiring.segmentation(&msg).unwrap();
+        node_ros::wiring::log_request(
+            &rec,
+            "request",
+            &mut timeline,
+            &msg.header.request_id,
+            &items,
+        )
+        .unwrap();
+
+        let mut rows = Vec::new();
+        for message in storage.take() {
+            let LogMsg::ArrowMsg(_, arrow) = message else {
+                continue;
+            };
+            let chunk = Chunk::from_arrow_msg(&arrow).unwrap();
+            if chunk.entity_path().is_reserved() {
+                continue;
+            }
+            let component = Clear::descriptor_is_recursive().component;
+            assert_eq!(chunk.num_rows(), 1);
+            let time = chunk.timelines().get(&name).map(|col| col.times_raw()[0]);
+            assert_eq!(time, index, "request {id:?}");
+            let clear = chunk
+                .iter_component::<ClearIsRecursive>(component)
+                .next()
+                .is_some_and(|batch| {
+                    assert_eq!(batch.len(), 1);
+                    batch[0] == ClearIsRecursive::from(true)
+                });
+            rows.push((chunk.row_ids_slice()[0], chunk.entity_path().clone(), clear));
+        }
+        rows.sort_by_key(|row| row.0);
+        let (clears, logged) = rows.split_at(if new { 2 } else { 0 });
+        if new {
+            assert_eq!(
+                clears
+                    .iter()
+                    .map(|row| (row.1.clone(), row.2))
+                    .collect::<BTreeSet<_>>(),
+                BTreeSet::from([
+                    (EntityPath::from("camera/image"), true),
+                    (EntityPath::from("scene"), true)
+                ])
+            );
+        }
+        assert_eq!(
+            logged
+                .iter()
+                .map(|row| (row.1.clone(), row.2))
+                .collect::<Vec<_>>(),
+            items
+                .iter()
+                .map(|item| (EntityPath::from(item.path.as_str()), false))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn new_request_clears_both_roots_recursively_before_items() {
+    assert_request_rows(&[("r1", Some(0), true), ("r2", Some(1), true)]);
+}
+
+#[test]
+fn repeated_and_late_messages_do_not_clear_again() {
+    assert_request_rows(&[
+        ("r1", Some(0), true),
+        ("r1", Some(0), false),
+        ("r2", Some(1), true),
+        ("r1", Some(0), false),
+    ]);
+}
+
+#[test]
+fn empty_request_id_logs_items_without_clear_or_sequence() {
+    assert_request_rows(&[("r1", Some(0), true), ("", None, false)]);
+}

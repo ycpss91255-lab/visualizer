@@ -189,3 +189,43 @@ for n in walk(yaml.safe_load(open(sys.argv[1]))["/**"]["ros__parameters"], ""):
   [ "${status}" -eq 1 ]
   grep -q 'output' <<<"${output}"
 }
+
+@test "the schema marks every numeric style.* field format: finite" {
+  run python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+defs = s["definitions"]
+def resolve(n):
+    while "$ref" in n:
+        n = defs[n["$ref"].rsplit("/", 1)[1]]
+    return n
+props = defs["visualizer"]["properties"]["style"]["properties"]
+bad = 0
+for k, v in props.items():
+    v = resolve(v)
+    if v.get("type") in ("number", "integer"):
+        print("style.%s format=%s" % (k, v.get("format")))
+        bad += v.get("format") != "finite"
+print("numeric=%d unmarked=%d" % (sum(resolve(v).get("type") in ("number", "integer") for v in props.values()), bad))
+sys.exit(1 if bad else 0)
+' "${RS_SRC}/schema/visualizer.schema.json"
+  echo "exit=${status}"
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  grep -q 'numeric=[1-9]' <<<"${output}"
+}
+
+@test "the schema rejects .nan and .inf in every style.* field" {
+  local field value f
+  for field in plane_half_size axis_length; do
+    for value in .nan .inf; do
+      f="${BATS_TEST_TMPDIR}/${field}_${value#.}.param.yaml"
+      param_edit "${RS_SRC}/config/visualizer.param.yaml" "${f}" "style.${field}" "${value}"
+      run "${RS_SRC}/script/lint/param_schema.sh" "${f}" "${RS_SRC}/schema/visualizer.schema.json"
+      echo "style.${field}=${value}: exit=${status}"
+      echo "${output}"
+      [ "${status}" -eq 1 ] || return 1
+      grep -qF "style.${field}" <<<"${output}" || { echo "does not name style.${field}"; return 1; }
+    done
+  done
+}

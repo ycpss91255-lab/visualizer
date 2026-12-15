@@ -272,7 +272,8 @@
     },
     "size": {
       "type": "number",
-      "exclusiveMinimum": 0
+      "exclusiveMinimum": 0,
+      "format": "finite"
     },
     "nonempty": {
       "type": "string",
